@@ -1,13 +1,23 @@
 # Resolution-Anchored Tie-Breaking {#sec-method}
 
-Among the forty-two penguins drawn later in this chapter, four have flippers 193 millimeters long.
-Measured to the millimeter, that is one value, and in a parallel coordinate plot it is one point with four lines passing through it.
-The method in this chapter moves those four lines apart by a total of less than one millimeter's worth of axis, in an order chosen so that none of them crosses another on the way to the next variable, and draws a small gray box to say that it did so.
-Everything in the chapter follows from three decisions: how tall the box may be, in what order the lines go inside it, and how the reader is told.
+@fig-motivating is the example this chapter is built around: forty-two Palmer penguins, drawn as a parallel coordinate plot on four measurements, before and after the method is applied.
+Look at the flipper-length axis.
+Four of those penguins have flippers 193 millimeters long.
+Measured to the millimeter, that is one value, and in the left panel it is one point with four lines passing through it; a reader following any one of the four loses it there.
+The right panel shows what the method makes of it instead.
+The four lines have been moved apart by a total of less than one millimeter's worth of axis, in an order chosen so that none of them crosses another on the way to the next variable, and a small gray box marks that it was done.
+Everything in the chapter follows from the three decisions visible in that box: how tall it may be, in what order the lines go inside it, and how the reader is told.
+
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
+
+![The motivating example: forty-two Palmer penguins on four measurements, without numerical tie-breaking (left) and with it (right), with the flipper-length axis magnified below each panel. Flipper length is recorded to the millimeter, so the four penguins at 193 mm are drawn at one point on the left; on the right they occupy a band less than one millimeter of axis tall, ordered by their positions on the neighboring axis, and a gray box marks the band. The penguins are the complete cases of one year, chosen so that individual lines can be followed; Chapter 4 returns to this plot and to the full data.](figures/fig_penguins_spread.png){#fig-motivating width="100%" fig-scap="The motivating example: forty-two Palmer penguins without and with numerical tie-breaking."}
 
 *A note on the code and figures.*
 The code listings in this chapter are taken from the accompanying `pcp_spread_ties.R` source, which is reproduced in full in @sec-appendix-code, and every figure except the worked-example diagram (@fig-worked-example) was produced by running them on the named data set.
-The chunks are shown with `eval: false` and the resulting figures embedded as images so the chapter renders without requiring the full `ggpcp` toolchain to be installed; to reproduce the figures live, set the chunk options to `eval: true` and ensure `ggpcp`, `palmerpenguins`, and `patchwork` are available.
+The chunks are shown with `eval: false` and the resulting figures embedded as images so the chapter renders without requiring the full `ggpcp` toolbox to be installed. 
+To reproduce the figures live, set the chunk options to `eval: true` and ensure `ggpcp` and `patchwork` are available.
+The figures were drawn before the common spacing of Step 4 was adopted, so in them every band on an axis has the same height. 
+They are to be regenerated from the revised code, and the text and captions describe the construction as it is specified here.
 
 ## From Categorical Ties to Numerical Ties
 
@@ -18,11 +28,12 @@ The result is a visualization that simultaneously displays the marginal frequenc
 
 This chapter extends the same idea to numerical axes.
 The motivating observation is simple: a numerical axis with repeated values has exactly the ties that the categorical machinery already knows how to break, and the only thing standing between the two cases is the absence of a band to spread observations within.
-On a categorical axis, the band is given by the level; every observation sharing a level shares its allocated vertical region.
+On a categorical axis, the band is given by the level. 
+Every observation sharing a level shares its allocated vertical region.
 On a numerical axis, no such region is supplied, because the value is a single point on a continuous scale.
-The approach developed here is therefore to *construct* a band for each tied value, sized so that spreading observations within it never distorts the position of the value relative to its neighbors, and then to reuse the hierarchical ordering that `pcp_arrange()` already provides.
+The approach developed here is therefore to construct a band for each tied value, sized so that spreading observations within it never distorts the position of the value relative to its neighbors, and then to reuse the hierarchical ordering that `pcp_arrange()` already provides.
 
-We refer to this as *resolution-anchored* tie-breaking.
+We refer to this as resolution-anchored tie-breaking.
 The anchor is the axis resolution, the smallest gap between distinct values on the axis, which fixes how much vertical room a tied value may borrow without colliding with the values on either side.
 Anchoring to the resolution rather than to a fixed jitter width is what allows the method to preserve the joint distribution: the spread is always a fraction of the local spacing, so the eye reads the band as occupying the position of its value, not as a smear that overlaps adjacent values.
 
@@ -48,8 +59,10 @@ names(iris_clean) <- tolower(gsub("\\.", "_", names(iris_clean)))
 iris_pcp <- iris_clean %>%
   pcp_select(sepal_length:species)  %>%
   pcp_scale("uniminmax")  %>%
-  pcp_arrange("from-right")  %>%      # categorical ties (existing ggpcp)
-  pcp_spread_ties("from-right")       # numerical ties   (this chapter)
+  # categorical ties (existing ggpcp)
+  pcp_arrange("from-right")  %>%  
+  # numerical ties   (this chapter)
+  pcp_spread_ties("from-right")       
 ```
 
 The two steps share a `method` argument and a common conception of how to order tied observations, so that a single call to the wrapper `pcp_arrange_unified()` can handle both variable types with one direction of hierarchical sorting.
@@ -87,26 +100,36 @@ panel(before, "(a) Without numerical tie-breaking") +
   panel(after, "(b) With tie-breaking (sigma = 0.9)")
 ```
 
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
+
 ![The `iris` data with categorical tie-breaking only (a) versus with resolution-anchored numerical tie-breaking added (b). The pinch points where polylines collapse onto shared values in (a), most visible on `petal_width` and `petal_length`, open into legible bands in (b), restoring the ability to follow an individual flower across the numerical axes.](figures/fig_before_after.png){#fig-before-after fig-scap="The iris data without and with resolution-anchored numerical tie-breaking."}
 
 ## Where the Method Applies {#sec-regimes}
 
 The categorical method in `ggpcp` solves legibility and density with one device, because a nominal axis has height to spare: a level's box can be as tall as its frequency warrants, and a position inside the box displaces no meaning.
-On a numeric axis, height already encodes magnitude, and the two problems decouple.
-Numerical tie-breaking inherits the spreading and the sorting from the categorical method, and it cannot inherit frequency-as-height, because the height available at a numeric value is already spoken for by the values on either side of it.
-The grammar of graphics has a name for the difference.
-A position adjustment that resolves overlap acts either on the measured scale, as stacking does, or in spare space, as dodging does; @mason2026, working with samples drawn from uncertain data, conclude that an adjustment introduced to separate such marks cannot use the measured axis, where it inflates the scale, and must use spare space.
+On a numeric axis, height already encodes magnitude, and the device can be borrowed only in part.
+Numerical tie-breaking inherits the spreading and the sorting from the categorical method, and it inherits frequency-as-height only under a ceiling, because the height available at a numeric value is bounded by the values on either side of it.
+The grammar of graphics has a name for the difference, called position adjustment.
+A position adjustment that resolves overlap acts either on the measured scale, as stacking does, or in spare space, as dodging does. 
+@mason2026, working with samples drawn from uncertain data, conclude that an adjustment introduced to separate such marks cannot use the measured axis, where it inflates the scale, and must use spare space.
 The same reasoning applies to ties.
 A nominal axis is spare space throughout, and a numeric axis is measured: the only spare space on it lies inside the resolution of the measurement, where a displacement smaller than $\delta_j/2$ keeps every observation nearer its own value than any other value on the grid.
 This is a consequence of the difference between the axes, not a flaw in the published method: @vanderplas2023 scope `pcp_arrange()` to the case where categorical variables are present and leave numeric axes at their exact scaled values.
 
 Which treatment a numeric variable needs depends on how many distinct values it takes and how its ties are distributed, and the published method is the base case.
 
-1. *Few integer levels* (a count of comorbidities, a Likert item, the number of cylinders in `mtcars`). Coercing the variable to a factor and applying `pcp_arrange()` is the right treatment, unchanged. The levels are few and usually equally spaced, so little metric information is lost, and frequency-proportional boxes give the histogram reading a viewer expects from such a variable. Numerical tie-breaking is not applied.
-2. *Many distinct values with scattered ties* (flipper length in millimeters, the flea beetle measurements of @sec-flea, ages in years). A user here leaves the values exact, which collapses each tie to a point, or jitters, which separates the lines at random; coercion replaces the metric scale with dozens of equally spaced levels and turns the boxes into slivers. This is the regime the method is built for: it spreads each tie within a band of fixed height at the value's true position, so that the gaps between values survive and lines can be traced through the tie.
-3. *Near-continuous* (a measurement recorded to many decimal places). Ties are rare or absent, there is nothing to spread, and the method leaves the axis unchanged and reports that it did so.
+1. *Few integer levels* (a count of comorbidities, a Likert item, the number of cylinders in `mtcars`). 
+Coercing the variable to a factor and applying `pcp_arrange()` is the right treatment, unchanged. 
+The levels are few and usually equally spaced, so little metric information is lost, and frequency-proportional boxes give the histogram reading a viewer expects from such a variable.
+Numerical tie-breaking is not applied.
+2. *Many distinct values with scattered ties* (flipper length in millimeters, the flea beetle measurements of @sec-flea, ages in years). 
+A user here leaves the values exact, which collapses each tie to a point, or jitters, which separates the lines at random. 
+Coercion replaces the metric scale with dozens of equally spaced levels and turns the boxes into slivers. 
+This is the regime the method is built for: it spreads each tie within a band at the value's true position that is never taller than the axis resolution, so that the gaps between values survive and lines can be traced through the tie.
+3. *Near-continuous* (a measurement recorded to many decimal places). 
+Ties are rare or absent, there is nothing to spread, and the method leaves the axis unchanged and reports that it did so.
 
-Within the second regime there is an inner limit: when a single value is shared by very many observations, the fixed-height band saturates (@sec-boundary), and a count label rather than the spread carries the information (@sec-annotation).
+Within the second regime there is an inner limit: when a single value is shared by very many observations, the common spacing of its axis becomes too small to resolve (@sec-boundary), and a count label rather than the spread carries the information (@sec-annotation).
 The per-axis interface is how a user applies these regimes within one plot: coercion on the few-valued axes, `pcp_spread_ties()` on the many-valued ones through its `vars` argument, and nothing on the continuous ones.
 @fig-flea-regimes shows the first two together on the flea beetle data.
 
@@ -115,7 +138,9 @@ The hierarchical sorting is inherited unchanged: the observations in a band are 
 The box grammar is inherited unchanged: a gray box on any axis marks a region whose within-box positions are spread for legibility.
 The extension therefore adds no second sorting rule and no second visual vocabulary.
 What is new is the allocation and what it encodes.
-The band is anchored to the axis resolution rather than to frequency, so its height is constant across values and the metric spacing of distinct values is preserved (@prp-metric); and because a constant-height band cannot carry frequency, frequency is given its own device, a count label at the band, with the density of lines inside the band as an approximate secondary cue.
+The allocation is anchored to the axis resolution rather than to frequency, so it is the same at every value and the metric spacing of distinct values is preserved (@prp-metric).
+Inside the allocation the band grows with the count, at one spacing for the whole axis, so that on any one axis a taller band holds more observations (@prp-frequency), and it stops at a ceiling below the resolution.
+Because the ceiling and the axis-specific spacing keep the height from stating a count, the count is given its own device, a label at the band.
 
 ## The Algorithm {#sec-algorithm}
 
@@ -137,8 +162,10 @@ Throughout, $y_{ij}$ denotes the scaled value of observation $i$ on axis $j$, wi
 | $L(v)$, $U(v)$ | Lower and upper bounds of the allocation for value $v$ |
 | $S(v)$ | Realized height of the allocation, $U(v) - L(v)$ |
 | $S^{+}(v)$, $S^{-}(v)$ | Margins above and below the dot-placement region |
-| $\sigma$ | Separation parameter, $\sigma \in (0, 1]$ |
-| $\Delta(v)$ | Spacing between adjacent tied observations |
+| $\sigma$ | Separation parameter, $\sigma \in (0, 1)$: the largest fraction of its allocation a band may occupy |
+| $d_j$ | Common spacing between adjacent tied observations on axis $j$ |
+| $h(v)$ | Height of the band at $v$: the part of the allocation its observations occupy |
+| $\Delta(v)$ | Spacing between adjacent tied observations in the band at $v$ |
 | $A_j$, $\kappa_i$ | Reference axis of axis $j$; sorting key of observation $i$ |
 
 : Notation for resolution-anchored tie-breaking. {#tbl-notation}
@@ -154,19 +181,19 @@ $$
 $$ {#eq-resolution}
 
 This quantity is the budget for the entire axis.
-Every band drawn on axis $j$ has total height $\delta_j$ (less where it is clamped at the ends of the axis, Step 3), which guarantees that no band can reach the value held by a neighbor.
+Every tied value on axis $j$ receives an allocation of height $\delta_j$ (less where it is clamped at the ends of the axis, Step 3), and no band extends beyond its allocation, which guarantees that no band can reach the value held by a neighbor.
 Because the values within a tie group are identical up to a floating-point tolerance, a single representative value stands in for the group when computing the gaps.
 
 The resolution is best understood as the grid on which the variable is recorded: $r_j$ in data units, and $\delta_j = r_j / (\max X_j - \min X_j)$ once expressed on the scaled axis.
 The smallest observed gap of @eq-resolution is the default estimate of that grid.
 For a variable stored as a double it is the quantity `ggplot2::resolution()` computes, and the role is the same: `ggplot2` sets the default width of a bar or box from the resolution of the data and lets the user override it.
 For a variable stored as an integer the two differ: `resolution()` returns 1 whatever the gaps, and the method still takes the smallest gap.
-The estimate is correct whenever the recorded values fill their grid, which is the common case for integer and fixed-decimal measurements; body mass in the penguins data is an integer column recorded on a 25 g grid, and the smallest observed gap is 25 g, where `resolution()` returns 1.
+The estimate is correct whenever the recorded values fill their grid, which is the common case for integer and fixed-decimal measurements; body mass in the penguins data is an integer column recorded on a 25g grid, and the smallest observed gap is 25g, where `resolution()` returns 1.
 It is not robust: a single pair of values recorded more finely than the rest, or a data-entry anomaly, shrinks every band on the axis.
 The remedy is an override, a `resolution` argument in data units, prompted by a diagnostic that names the axis and the pair of values responsible when the smallest gap is far below the typical gap between adjacent values.
 The default is built; the `resolution` argument and its diagnostic are the second phase of the implementation (@sec-implementation), and the diagnostic will also report when an axis has no ties to spread.
-A separate warning, already in `pcp_spread_ties()`, reports when $(1 - \sigma)\,\delta_j$ falls below the threshold `min_gap`.
-A single resolution for the whole axis, rather than a spread range computed separately for each tied value, is what preserves both the density of observations at each value and the gaps between distinct values.
+A separate warning, already in `pcp_spread_ties()`, reports when the smallest gap the layout leaves between the bands of adjacent values falls below the threshold `min_gap`; that gap is never less than $(1 - \sigma)\,\delta_j$ away from the ends of the axis.
+A single resolution for the whole axis, rather than a spread range computed separately for each tied value, is what preserves the gaps between distinct values and lets the heights of the bands on one axis be compared.
 
 **Step 2: identify ties.**
 For each distinct value $v$, the tie group is the set of observations taking that value,
@@ -183,29 +210,62 @@ Each tied value receives a vertical allocation $[L(v), U(v)]$ centered on $v$ an
 $L(v) = \max\left(0,\, v - \delta_j / 2\right)$ and $U(v) = \min\left(1,\, v + \delta_j / 2\right)$,
 with realized height $S(v) = U(v) - L(v)$.
 Away from the ends of the axis $S(v) = \delta_j$; for a value at $0$ or $1$ it is $\delta_j / 2$.
-Within that allocation, observations are not placed all the way to the edges.
-A band-separation parameter $\sigma \in (0, 1]$ reserves a fraction $\sigma$ of the realized allocation for the observations themselves and leaves the remaining $(1 - \sigma)\,S(v)$ as margins split equally above and below, $S^{+}(v) = S^{-}(v) = (1 - \sigma)\,S(v)/2$.
-The interior region is
+The allocation is the same for every tied value on the axis, whatever its multiplicity: it is a budget, not the band.
+A separation parameter $\sigma \in (0, 1)$ sets the largest fraction of an allocation that observations may occupy.
+The interval is open at 1 by design: a band can never fill its allocation, so at least $(1 - \sigma)\,S(v)$ of every allocation is left empty, and the bands of adjacent values can never touch.
+`pcp_spread_ties()` is specified to reject `sigma = 1`.
+
+**Step 4: set the height and the spacing.**
+Tied observations are placed at one spacing on the whole axis, so that the height of a band grows with the number of observations in it.
+Let $k_j^{\max}$ be the largest multiplicity among the tied values of axis $j$.
+The common spacing is
+
+$$
+d_j = \frac{\sigma\,\delta_j}{k_j^{\max} - 1},
+$$ {#eq-common}
+
+the spacing at which the most frequent value on the axis fills the fraction $\sigma$ of an unclamped allocation.
+The band at a value shared by $k$ observations has height
+
+$$
+h(v) = \min\left\{ (k - 1)\, d_j,\; \sigma\, S(v) \right\},
+$$ {#eq-height}
+
+and its consecutive observations are separated by
+
+$$
+\Delta(v) = \frac{h(v)}{k - 1}.
+$$ {#eq-spacing}
+
+Away from the ends of the axis the first term of @eq-height is the smaller, so $\Delta(v) = d_j$ at every tied value and $h(v) = \sigma\,\delta_j\,(k - 1)/(k_j^{\max} - 1)$.
+A value shared by four observations and a value shared by eight are then drawn at the same spacing, and the band of eight is the taller, in the ratio $7:3$.
+The second term is a ceiling.
+It binds only where the allocation is clamped at an end of the axis, or where the user supplies a common spacing larger than the default. 
+A band at the ceiling has $\Delta(v) = \sigma S(v)/(k - 1) < d_j$.
+
+The band is centered in its allocation, with equal margins above and below,
+
+$$
+S^{+}(v) = S^{-}(v) = \frac{S(v) - h(v)}{2},
+$$ {#eq-margins}
+
+and occupies the interior region
 
 $$
 \left[\, L(v) + S^{-}(v), \; U(v) - S^{+}(v) \,\right],
 $$ {#eq-inner}
 
-which away from the ends of the axis is $\left[\, v - \sigma \delta_j / 2, \; v + \sigma \delta_j / 2 \,\right]$.
-Because the margins are fractions of the realized allocation, the clamped case needs no separate formula: at the boundary every quantity contracts in proportion.
-The margins are what produce a visible gap between the bands of adjacent values, supporting the Gestalt separation that lets the viewer perceive each band as a distinct group.
+which away from the ends of the axis is $\left[\, v - h(v)/2, \; v + h(v)/2 \,\right]$.
+Since $h(v) \le \sigma S(v)$, each margin is at least $(1 - \sigma)\,S(v)/2$.
+The margins are what produce a visible gap between the bands of adjacent values, supporting the Gestalt separation that lets the viewer perceive each band as a distinct group, and $\sigma < 1$ guarantees that the gap exists.
 
-**Step 4: compute spacing.**
-With $k = \lvert T_j(v) \rvert$ observations to place in an interior region of height $\sigma S(v)$, the equispaced gap between consecutive observations is
-
-$$
-\Delta(v) = \frac{\sigma S(v)}{k - 1}.
-$$ {#eq-spacing}
-
-The spacing therefore scales linearly with $\sigma$ and inversely with the crowding of the tie: a value shared by many observations packs them more tightly, but always within the same band height.
+The default of @eq-common is provisional, and it has a cost: the most crowded value sets the spacing for every tie on its axis, so on an axis with one very large tie the small ties are drawn close together (@sec-boundary).
+A `spacing` argument, specified and not yet built, lets the user set $d_j$ directly.
+A value larger than the default separates the small ties further and holds the largest bands at the ceiling, where their heights no longer distinguish them and the count label carries their frequency (@sec-annotation).
 
 **Step 5: order hierarchically.**
-The $k$ observations are sorted by their realized positions on a single reference axis $A_j$, the adjacent axis that has already been processed in the sweep, so that the sorting key is $\kappa_i = \tilde{y}_{i, A_j}$; ties in the key are broken by the original observation index, which gives a stable, well-defined arrangement.
+The $k$ observations are sorted by their realized positions on a single reference axis $A_j$, the adjacent axis that has already been processed in the sweep, so that the sorting key is $\kappa_i = \tilde{y}_{i, A_j}$. 
+Ties in the key are broken by the original observation index, which gives a stable, well-defined arrangement.
 This is the same hierarchical ordering that `pcp_arrange()` applies to categorical levels, and it serves the same purpose: placing observations that are close on the reference axis close within the band means that the segments joining the band to that axis do not cross inside it.
 The direction of the sweep, and hence which neighbor is $A_j$, follows the `method` argument, discussed in @sec-direction.
 
@@ -220,21 +280,28 @@ The first and last observations land exactly on the edges of the interior region
 
 The implementation realizes Steps 3 through 6 in a single loop over the tied values of an axis.
 The excerpt below is the heart of the internal `spread_one_axis()` routine: `idx` indexes the observations in one tie group, `v` is their shared value, `k` their count, and `key` holds the realized positions on the reference axis $A_j$ (or is `NULL` on the initial axis of the sweep).
-Steps 4 and 6 collapse into one call to `seq()` across the interior region, which places the `k` observations at precisely the positions @eq-assign prescribes:
+The common spacing of @eq-common is computed once for the axis, before the loop, and Step 6 is one call to `seq()` across the interior region, which places the `k` observations at precisely the positions @eq-assign prescribes:
 
 ```r
+# Step 4: one spacing for the whole axis, set by its largest tie
+k_max <- max(table(grp[grp %in% tied_ids]))
+d_j   <- if (is.null(spacing)) sigma * delta_j / (k_max - 1) else spacing
+
 for (gid in tied_ids) {
   idx <- which(!is.na(grp) & grp == gid)    # observations sharing this value
   v   <- rep_vals[[as.character(gid)]]      # the shared (scaled) value
   k   <- length(idx)
 
-  # Step 3: clamped allocation, realized height, and proportional margins
+  # Step 3: clamped allocation and its realized height
   L <- max(0, v - delta_j / 2)
   U <- min(1, v + delta_j / 2)
   S <- U - L
-  margin  <- (1 - sigma) * S / 2
-  L_inner <- L + margin
-  U_inner <- U - margin
+
+  # Step 4: the band grows with the count, up to the ceiling sigma * S,
+  # and is centered in its allocation
+  h       <- min((k - 1) * d_j, sigma * S)
+  L_inner <- (L + U) / 2 - h / 2
+  U_inner <- (L + U) / 2 + h / 2
 
   # Step 5: order by the reference axis; input order breaks ties in the key
   # and is the order used on the initial axis of the sweep
@@ -244,25 +311,33 @@ for (gid in tied_ids) {
     ord <- order(idx)
   }
 
-  # Steps 4 and 6: equispaced placement across the interior region
+  # Step 6: equispaced placement across the interior region
   out[idx[ord]] <- seq(L_inner, U_inner, length.out = k)
 }
 ```
 
-The `seq()` call is what makes the spacing @eq-spacing exact: with `length.out = k`, consecutive positions differ by $(U_{\text{inner}} - L_{\text{inner}})/(k - 1) = \sigma S(v) / (k - 1)$, and the first and last observations land on the edges of the interior region.
+The `seq()` call is what makes the spacing @eq-spacing exact: with `length.out = k`, consecutive positions differ by $(U_{\text{inner}} - L_{\text{inner}})/(k - 1) = h(v) / (k - 1)$, and the first and last observations land on the edges of the interior region.
+The excerpt shows the loop as this chapter specifies it. 
+The accompanying source still implements the earlier construction, in which every band had the height $\sigma S(v)$, and is to be brought into line with it (@sec-implementation).
 The result is that the tied value's band sits exactly where the value sits, occupies a height that can never overlap a neighbor, and contains its observations in an order that pulls the surrounding lines into coherent bundles.
 
 @fig-worked-example applies the construction to a small parallel coordinate plot.
-Variable B carries three tied groups, at $v = 0.70$, $0.45$, and $0.15$, with $n(v) = 5$, $3$, and $2$ observations; the smallest gap between distinct values is $\delta_j = 0.25$, and $\sigma = 0.9$.
-All three bands have the same allocation $S(v) = \delta_j$ regardless of $k$: the method encodes marginal density through the density of observations within a band, not through band height.
-Processing is `from-right`, so the observations within each band are ordered by their values on Variable C, the right neighbor, and the polylines leaving the band carry no avoidable crossings; the within-band rank is the visible signature of Step 5.
+Variable B carries three tied groups, at $v = 0.70$, $0.45$, and $0.15$, with $n(v) = 5$, $3$, and $2$ observations. 
+The smallest gap between distinct values is $\delta_j = 0.25$, and $\sigma = 0.9$.
+All three values have the same allocation $S(v) = \delta_j$ regardless of $k$, and the largest multiplicity is five, so the common spacing is $d_j = 0.9 \times 0.25 / 4 \approx 0.056$.
+The bands have heights $(k - 1)\,d_j$, that is $0.225$, $0.113$, and $0.056$: the band of five fills the fraction $\sigma$ of its allocation, the band of three half of that, and the band of two a quarter.
+The lines are equally spaced in all three bands, and it is the height of a band, not the crowding inside it, that reports how many observations share the value.
+Processing is `from-right`, so the observations within each band are ordered by their values on Variable C, the right neighbor, and the polylines leaving the band carry no avoidable crossings. 
+The within-band rank is the visible signature of Step 5.
 The construction is symmetric: under `from-left` the same per-band procedure applies with the left neighbor as the reference, which is why one implementation serves all three processing modes.
 
-![A worked example of resolution-anchored spreading. Variable B carries three tied groups at $v = 0.70$, $0.45$, and $0.15$ with $n(v) = 5$, $3$, and $2$ observations; every band has the same allocation $S(v) = \delta_j = 0.25$, and $\sigma = 0.9$. On the top band the red arrow marks the allocation $S(v)$, the blue arrow the spacing $\Delta(v)$, and the yellow strips the margins $S^{\pm}(v)$. The horizontal line and label at the center of each band mark the tied value $v$, a position on the axis, as distinct from $S(v)$, a height. Under `from-right` processing the observation with the highest value on Variable C is placed at the top of each band, so the polylines leaving the band onto Variable C run in monotone order.](figures/fig_worked_example.png){#fig-worked-example width="100%" fig-scap="A worked example of resolution-anchored spreading on three axes."}
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
+
+![A worked example of resolution-anchored spreading. Variable B carries three tied groups at $v = 0.70$, $0.45$, and $0.15$ with $n(v) = 5$, $3$, and $2$ observations; every value has the same allocation $S(v) = \delta_j = 0.25$, $\sigma = 0.9$, and the bands have heights $0.225$, $0.113$, and $0.056$ at the common spacing $d_j \approx 0.056$. On the top band the red arrow marks the allocation $S(v)$, the blue arrow the spacing $\Delta(v) = d_j$, and the yellow strips the margins $S^{\pm}(v)$. The horizontal line and label at the center of each band mark the tied value $v$, a position on the axis, as distinct from $S(v)$, a height. Under `from-right` processing the observation with the highest value on Variable C is placed at the top of each band, so the polylines leaving the band onto Variable C run in monotone order.](figures/fig_worked_example.png){#fig-worked-example width="100%" fig-scap="A worked example of resolution-anchored spreading on three axes."}
 
 ## Properties of the Construction {#sec-guarantees}
 
-Two guarantees follow from Steps 1 through 6.
+Three properties follow from Steps 1 through 6.
 They are stated as propositions so that what the method promises is exact.
 Throughout, the standing hypothesis is that no two distinct values on axis $j$ are closer than the resolution, $\lvert v - v' \rvert \ge \delta_j$ for all distinct values $v$, $v'$ on the axis.
 Under the default of Step 1 this holds, with equality for the closest pair; a user override larger than the smallest gap would violate it, which is the condition the resolution diagnostic is specified to report.
@@ -274,17 +349,18 @@ Under the default of Step 1 this holds, with equality for the closest pair; a us
 Let $v < v'$ be distinct values on axis $j$, and let $\tilde{y}_{ij}$ denote adjusted positions after Step 6, with untied observations left at their values. Then
 
 (i) every adjusted position of an observation at $v$ lies strictly below every adjusted position of an observation at $v'$, so the order of values on the axis is preserved;
-(ii) every observation is displaced by at most half the resolution, $\lvert \tilde{y}_{ij} - y_{ij} \rvert \le \delta_j / 2$, and by at most $\sigma\delta_j / 2$ away from the axis boundary;
+(ii) every observation is displaced by less than half the resolution, $\lvert \tilde{y}_{ij} - y_{ij} \rvert < \delta_j / 2$, and away from the axis boundary by at most half the height of its band, $h(v)/2 \le \sigma\delta_j / 2$;
 (iii) away from the axis boundary, the band at $v$ is centered at $v$, so the distances between band centers equal the distances between the values exactly;
-(iv) the gap between the bands at $v$ and $v'$ is at least $(1 - \sigma)\,(S(v) + S(v'))/2$: that is $(1 - \sigma)\,\delta_j$ when neither band is clamped at an axis end, $\tfrac{3}{4}(1 - \sigma)\,\delta_j$ when one is, and $\tfrac{1}{2}(1 - \sigma)\,\delta_j$ when both are; for adjacent values the last case arises only on an axis with two distinct values.
+(iv) the gap between the bands at $v$ and $v'$ is at least $\left(S(v) - h(v)\right)/2 + \left(S(v') - h(v')\right)/2$, which is never less than $(1 - \sigma)\,(S(v) + S(v'))/2$ and is positive because $\sigma < 1$: the lower bound is $(1 - \sigma)\,\delta_j$ when neither band is clamped at an axis end, $\tfrac{3}{4}(1 - \sigma)\,\delta_j$ when one is, and $\tfrac{1}{2}(1 - \sigma)\,\delta_j$ when both are; for adjacent values the last case arises only on an axis with two distinct values.
 
 :::
 
 ::: {.proof}
-By Steps 3 and 4, positions in the band at $v$ lie in $[L(v) + S^{-}(v),\, U(v) - S^{+}(v)]$, which is contained in $[L(v), U(v)] \subseteq [v - \delta_j/2,\, v + \delta_j/2]$; clamping at the axis ends only shrinks the interval.
-This gives (ii), with the sharper bound $\sigma\delta_j/2$ when the interval is not clamped, since the margins then equal $(1 - \sigma)\delta_j/2$ on each side.
-When the interval is not clamped, $L(v) = v - \delta_j/2$ and $U(v) = v + \delta_j/2$, and the margins are equal, so the band is symmetric about $v$; this is (iii).
-For (i) and (iv), the top of the band at $v$ is $U(v) - S^{+}(v)$ and the bottom of the band at $v'$ is $L(v') + S^{-}(v')$, and by the standing hypothesis $L(v') \ge U(v)$, so the gap between them is at least $S^{+}(v) + S^{-}(v') = (1 - \sigma)\,(S(v) + S(v'))/2$, which is positive for $\sigma < 1$.
+By Steps 3 and 4, positions in the band at $v$ lie in $[L(v) + S^{-}(v),\, U(v) - S^{+}(v)]$, which lies strictly inside $[L(v), U(v)]$ because the margins are positive, and $[L(v), U(v)] \subseteq [v - \delta_j/2,\, v + \delta_j/2]$; clamping at the axis ends only shrinks the interval.
+This gives the first bound of (ii).
+When the interval is not clamped, $L(v) = v - \delta_j/2$ and $U(v) = v + \delta_j/2$, and the margins are equal, so the band is the interval $[v - h(v)/2,\, v + h(v)/2]$, symmetric about $v$; this is (iii) and the second bound of (ii), with $h(v) \le \sigma\delta_j$ by @eq-height.
+For (i) and (iv), the top of the band at $v$ is $U(v) - S^{+}(v)$ and the bottom of the band at $v'$ is $L(v') + S^{-}(v')$, and by the standing hypothesis $L(v') \ge U(v)$, so the gap between them is at least $S^{+}(v) + S^{-}(v')$, which by @eq-margins is the expression in (iv).
+Since $h \le \sigma S$ at both values, it is at least $(1 - \sigma)\,(S(v) + S(v'))/2 > 0$.
 Away from the axis ends $S(v) = S(v') = \delta_j$; a clamped band has $S(v) \ge \delta_j/2$, which gives the two smaller bounds.
 An untied observation sits at its value and satisfies all four statements trivially.
 :::
@@ -322,9 +398,26 @@ Tied observations have no order on the axis where they tie, so the order inside 
 Part of the coherence of a bundle is therefore the method's doing and not the data's.
 The artifact is confined to the band, where no observation is displaced by more than $\delta_j/2$ (@prp-metric), and the cue marks the band as a region whose internal geometry is not data (@sec-annotation); whether viewers read that displacement as artifact is probed by the same-value judgment of the future perceptual study (Chapter 5).
 
+::: {#prp-frequency}
+
+## Height orders frequency
+
+Let $v$ and $v'$ be tied values on axis $j$ with multiplicities $k < k'$, neither allocation clamped at an axis end. Then $h(v) \le h(v')$ and $\Delta(v) \ge \Delta(v')$. If $(k' - 1)\,d_j \le \sigma\delta_j$, so that the band at $v'$ is not cut off by the ceiling, then the two bands have the same spacing, $\Delta(v) = \Delta(v') = d_j$, and their heights are in the ratio $h(v)/h(v') = (k - 1)/(k' - 1)$. Under the default of @eq-common no unclamped band is cut off, so this holds for every such pair on the axis.
+
+:::
+
+::: {.proof}
+With $S(v) = S(v') = \delta_j$, @eq-height gives $h = \min\{(k - 1)\,d_j,\, \sigma\delta_j\}$, which is nondecreasing in $k$, and @eq-spacing gives $\Delta = \min\{d_j,\, \sigma\delta_j/(k - 1)\}$, which is nonincreasing in $k$.
+If $(k' - 1)\,d_j \le \sigma\delta_j$ then $(k - 1)\,d_j < \sigma\delta_j$ as well, both minima are attained by their first terms, and the ratio follows.
+Under @eq-common, $(k - 1)\,d_j = \sigma\delta_j\,(k - 1)/(k_j^{\max} - 1) \le \sigma\delta_j$ for every $k \le k_j^{\max}$.
+:::
+
+@prp-frequency is a statement about one axis.
+The common spacing $d_j$ differs from axis to axis, so the heights of bands on different axes are not comparable, and a band at the ceiling says only that its count is at least the count that reaches the ceiling.
+
 ## Why Anchor to the Resolution {#sec-anchor}
 
-The choice to size every band by the axis resolution, rather than by a user-specified jitter amount or by the local density of values, is what distinguishes this method from naive jittering and is worth dwelling on.
+The choice to bound every band by the axis resolution, rather than to size it by a user-specified jitter amount, is what distinguishes this method from naive jittering and is worth dwelling on.
 
 Jittering breaks ties by adding random noise to each tied value.
 It restores the ability to count observations, but at a cost: the noise has a fixed scale that bears no relationship to the spacing of the data, so a jitter wide enough to separate a crowded tie at one value will, at another value where the neighbors are close, push observations across the gap and into the territory of an adjacent value.
@@ -335,7 +428,7 @@ Vertical position therefore remains a faithful encoding of the data value, up to
 
 This is the property that lets the method preserve the joint distribution rather than merely the marginal counts.
 Hammock plots and the related categorical parallel-axis methods preserve density by drawing bivariate elements between adjacent axes, but in doing so they collapse each axis to its marginal and make the full multivariate path impossible to reconstruct [@schonlau2003].
-The generalized parallel coordinate plot keeps the individual path intact for categorical variables; resolution-anchored spreading extends that guarantee to numerical variables without sacrificing the marginal reading, because the density of lines within each band still reports the multiplicity of its value while the within-band positions report individual identity.
+The generalized parallel coordinate plot keeps the individual path intact for categorical variables; resolution-anchored spreading extends that guarantee to numerical variables without sacrificing the marginal reading, because the height of each band still reports the multiplicity of its value, up to the ceiling, while the within-band positions report individual identity.
 
 ## A Unified Framework {#sec-unified}
 
@@ -352,15 +445,17 @@ The same five quantities, the allocation, the two margins, the count, and the sp
 | | Categorical | Numerical |
 |:----------|:-----------------------------|:-----------------------------|
 | Total allocation | $S_i$, set by frequency proportion under the user's budget | $S(v) = \delta_j$, set by the axis resolution; constant across values except where clamped |
-| Margin above | $S_i^{+}$, user-controlled via `space` | $S^{+}(v) = (1 - \sigma)\, S(v) / 2$, derived from $\sigma$ |
-| Margin below | $S_i^{-}$, user-controlled via `space` | $S^{-}(v) = (1 - \sigma)\, S(v) / 2$, derived from $\sigma$ |
+| Margin above | $S_i^{+}$, user-controlled via `space` | $S^{+}(v) = (S(v) - h(v)) / 2$, what the band leaves of its allocation; at least $(1 - \sigma)\, S(v) / 2$ |
+| Margin below | $S_i^{-}$, user-controlled via `space` | $S^{-}(v) = (S(v) - h(v)) / 2$, equal to the margin above |
 | Count | $n_i$, the level frequency | $n(v) = k$, the tie multiplicity |
 | Spacing | $d_i = (S_i - S_i^{+} - S_i^{-}) / (n_i - 1)$ | $\Delta(v) = (S(v) - S^{+}(v) - S^{-}(v)) / (n(v) - 1)$ |
 
 : The unified spacing framework: identical formula structure, type-specific parameter semantics. {#tbl-unified}
 
 The shared formula is *spacing = (allocation − margins) / (n − 1)*.
-The extension to numerical variables lies entirely in the right-hand column: the per-value allocation is anchored to the axis resolution rather than to frequency, and the margins are derived from a single perceptual parameter $\sigma$ rather than from frequencies and user input.
+The extension to numerical variables lies entirely in the right-hand column: the per-value allocation is anchored to the axis resolution rather than to frequency, and the margins are whatever the band leaves of it once its height has been set by the count, never less than the share $1 - \sigma$.
+Frequency therefore enters the numerical case through the margins and not through the allocation.
+As on a categorical axis, a box grows with its count and the lines of an axis are drawn at close to one spacing; on a numeric axis the growth stops at the resolution.
 Hierarchical sorting is inherited unchanged.
 This correspondence is what allows `pcp_arrange_unified()` to break ties on both axis types with one call and one direction of sorting.
 
@@ -387,9 +482,9 @@ This sequential dependence is the same insight that underlies hierarchical sorti
 
 Three edge cases require explicit handling, and the method's treatment of each follows from the resolution-anchoring principle.
 
-When a tied value sits near the edge of the axis, its allocation is clamped to $[0, 1]$, which shrinks the realized height $S(v)$.
-Because the margins and the spacing are defined as fractions of $S(v)$ (Steps 3 and 4), the band contracts in proportion and no separate rule is needed.
-A tie exactly at $0$ or $1$ receives an allocation of height $\delta_j / 2$ lying entirely on the inner side of the value; its observations occupy the fraction $\sigma$ of that allocation, remain distinguishable, and stay within the unit interval.
+When a tied value sits near the edge of the axis, its allocation is clamped to $[0, 1]$, which shrinks the realized height $S(v)$ and with it the ceiling $\sigma S(v)$.
+The band stays centered in the clamped allocation and takes the height of @eq-height, so no separate rule is needed.
+A tie exactly at $0$ or $1$ receives an allocation of height $\delta_j / 2$ lying entirely on the inner side of the value; its observations occupy at most the fraction $\sigma$ of that allocation, remain distinguishable, and stay within the unit interval.
 
 When an axis contains only a single distinct value, the resolution @eq-resolution is undefined: there is no neighboring value to set a budget against.
 The method declines to invent a scale, leaves the tied observations centered at their shared value, and issues a warning.
@@ -398,18 +493,21 @@ This is the honest behavior: with no second value on the axis there is no inform
 A floating-point tolerance $\varepsilon$ governs the grouping in Step 2 so that values differing only by rounding are treated as a single tie.
 Values within $\varepsilon$ of one another are grouped and spread together, while genuinely distinct values remain separate, which prevents the resolution @eq-resolution from being driven to a meaningless near-zero value by numerical noise.
 
-When many observations share one value, @eq-spacing makes the behavior explicit.
-Because the dot-placement region $\sigma S(v)$ is fixed by the axis resolution and does not grow with the number of tied observations, the spacing $\Delta(v)$ is inversely proportional to $k - 1$.
-As tie multiplicity grows, $\Delta(v) \to 0$; for a fixed dot radius there is therefore a multiplicity $k^\star$ beyond which adjacent dots within a single band overlap, and the overplotting the spread was meant to resolve reappears inside the band.
-This limit is reached soonest exactly where ties are most common, small $\delta_j$ (finely or integer-valued axes) combined with large $k$, so it is a regime the method must confront rather than an unlikely corner.
+When many observations share one value, @eq-common makes the behavior explicit.
+The largest band on an axis may fill no more than $\sigma\,\delta_j$, so the common spacing $d_j$ is inversely proportional to $k_j^{\max} - 1$, and it is the spacing of every tie on the axis, small ties included.
+As the largest multiplicity grows, $d_j \to 0$; for a fixed dot radius there is therefore a multiplicity $k^\star$ beyond which adjacent dots overlap, and the overplotting the spread was meant to resolve reappears, not in one band but on the whole axis.
+This limit is reached soonest exactly where ties are most common, small $\delta_j$ (finely or integer-valued axes) combined with large $k_j^{\max}$, so it is a regime the method must confront rather than an unlikely corner.
+It is also the price of comparable heights.
+With bands of one fixed height, a pair of tied observations would keep the full $\sigma\,\delta_j$ to itself however crowded its neighbors; with a common spacing it does not.
+The `spacing` argument of Step 4 buys that separation back, at the cost of holding the largest bands at the ceiling.
 
 It is worth being precise about what does and does not fail here.
 The properties the construction is built to guarantee are unaffected: the allocation remains anchored to $\delta_j$, so the metric spacing of distinct values and the inter-band gaps are preserved regardless of $k$; the hierarchical ordering of Step 5 still holds, so no within-band crossings are introduced; and the tie region and its extent remain marked by the visual cue (@sec-annotation).
-What degrades is only the individual legibility of dots within a saturated band.
-The failure is graceful: the band still communicates that many observations share the value through a densely filled region, the same qualitative reading a hammock plot's area encoding provides, rather than a silent collapse of the axis geometry.
-Because $\Delta(v)$ is known in closed form, saturation is predictable rather than a surprise, and the implementation warns when $\Delta(v)$ falls below the `min_spacing` threshold (@sec-implementation).
-On the 333 complete cases of the penguins data, body mass has $\delta_j = 25/3600 \approx 0.007$, so at $\sigma = 0.9$ the warning fires for any value shared by eight or more birds, and nine values are.
-The count label of @sec-annotation, on by default, carries the frequency that a saturated band cannot, so that saturation costs the reader dot legibility but not the count. Its threshold, and whether saturated bands should also be drawn as filled regions, are to be informed by the sensitivity analysis of Chapter 4, which maps $\Delta(v)$ against the dot-contact threshold across the $(\sigma, \delta_j, k)$ grid.
+What degrades is only the individual legibility of dots on a crowded axis.
+The failure is graceful: the bands still rank the values of the axis by frequency through their heights (@prp-frequency), and a densely filled band still reads as a value shared by many, rather than a silent collapse of the axis geometry.
+Because $d_j$ is known in closed form, crowding is predictable rather than a surprise, and the implementation warns when the spacing falls below the `min_spacing` threshold (@sec-implementation).
+On the 333 complete cases of the penguins data, body mass has $\delta_j = 25/3600 \approx 0.007$, so at $\sigma = 0.9$ the common spacing falls below the provisional threshold of 0.001 once the largest tie holds eight or more birds; nine values are shared by that many, and the warning applies to the whole axis.
+The count label of @sec-annotation, on by default, carries the count that a crowded axis cannot show line by line, so that crowding costs the reader dot legibility but not the count. Its threshold, the default of the common spacing, and whether crowded bands should also be drawn as filled regions, are to be informed by the sensitivity analysis of Chapter 4, which maps the spacing against the dot-contact threshold across the $(\sigma, \delta_j, k)$ grid.
 
 ## Annotation and Visual Cue Design {#sec-annotation}
 
@@ -426,13 +524,25 @@ It is not one.
 The data are treated as exact; a position inside a band is assigned by rank on the neighboring axis (Step 5) and is not a draw from a distribution; and two renderings of the same data are identical, where a display that represents uncertain data by sampling differs from one rendering to the next [@mason2026].
 The cue has to carry this reading as well: the value label states the one value every observation in the band takes.
 
+The cue is also the reader's diagnostic.
+The function reports the limits of the method to the analyst, as warnings raised when the layout is computed (@sec-boundary, @sec-implementation).
+Those warnings never reach the person who reads the finished plot.
+The box does: it reports, on the plot itself, what the method did at each value.
+A box says that a tie is present and that the positions inside it are spread and not measured; the value label says which value the observations share; and the height of the box, with the count label, says how many they are.
+The box also shows the two conditions the warnings name.
+Two boxes that nearly touch are bands near the least gap the method leaves, and a box whose lines cannot be told apart holds more observations than it can show one by one at that size.
+The cue is therefore part of how the method reports on itself, and each design choice below is judged by what a reader can check from it.
+Whether readers do use the box in this way is not established here; it is among the questions the study of Chapter 5 is designed to answer.
+
 The design adopted here uses a light gray bounding box, anchored at the lower and upper bounds of the dot-placement region $[L(v) + S^{-}(v),\, U(v) - S^{+}(v)]$, and labeled with the original, unscaled value.
 The box stops short of the allocation $[L(v), U(v)]$ by the margins, and the reason is the same separation requirement that motivates $\sigma$.
 Allocations at adjacent tied values share an edge, so boxes drawn to the allocation merge into a single gray column wherever consecutive values are all tied, and the axis reads as one tie where the values differ.
-Drawn to the dot-placement region, the boxes are separated by the same gap as the observations, $(1 - \sigma)\,\delta_j$, and distinct values read as distinct boxes.
+Drawn to the dot-placement region, the boxes are separated by the same gap as the bands, never less than $(1 - \sigma)\,\delta_j$, and distinct values read as distinct boxes.
 @fig-box-extent shows both extents on the same axes.
 
-![The extent of the tie box, on three adjacent `iris` axes. In each row the right panel shows the axes at full height and the left panel magnifies the shaded window, petal widths 1.0 to 1.5 cm, in which every value on the 0.1 cm grid is tied. Top: boxes drawn to the full allocation $[L(v), U(v)]$ share their edges and merge into one gray column, on petal width and on sepal width alike, although the values differ. Bottom: boxes drawn to the dot-placement region are separated by $(1 - \sigma)\,\delta_j$, and each tied value has a box of its own.](figures/fig_box_extent.png){#fig-box-extent fig-scap="The extent of the tie box: full allocation versus dot-placement region."}
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
+
+![The extent of the tie box, on three adjacent `iris` axes. In each row the right panel shows the axes at full height and the left panel magnifies the shaded window, petal widths 1.0 to 1.5 cm, in which every value on the 0.1 cm grid is tied. Top: boxes drawn to the full allocation $[L(v), U(v)]$ share their edges and merge into one gray column, on petal width and on sepal width alike, although the values differ. Bottom: boxes drawn to the dot-placement region are separated by at least $(1 - \sigma)\,\delta_j$, and each tied value has a box of its own.](figures/fig_box_extent.png){#fig-box-extent fig-scap="The extent of the tie box: full allocation versus dot-placement region."}
 
 This choice follows the categorical box convention of `geom_pcp_boxes()`, so that numerical and categorical bands are annotated consistently: a gray box in any axis region signals that the positions inside it are spread for legibility, not because the underlying values differ.
 This consistency reduces the cognitive overhead of interpreting mixed categorical and numerical plots.
@@ -442,14 +552,16 @@ Three alternative cue designs were considered and set aside.
 A color change on tied lines would require an additional channel already commonly used for group membership.
 A texture fill would introduce ambiguity on screen at small box heights.
 A dashed axis segment at the tied value would mark the location but not the extent of the spread, making it difficult to recover the original value.
-The gray box avoids all three problems: it marks both the location, since the center of the box is the tied value, and the extent, since the box height is $\sigma\,\delta_j$, the part of the resolution the spread occupies, and it does not consume an encoding channel needed elsewhere.
+The gray box avoids all three problems: it marks both the location, since the center of the box is the tied value, and the extent, since the box height is $h(v)$, the part of the resolution the spread occupies, and it does not consume an encoding channel needed elsewhere.
 
-The box does not carry frequency, and here the numeric cue parts from its categorical parent.
+The box carries frequency in part, and here the numeric cue stays close to its categorical parent without matching it.
 A categorical box in `ggpcp` is a histogram bar: its height is the level's marginal frequency, and a viewer reads it as such.
-A numeric band has the same height at every value, so the only frequency cue it offers is how densely it is filled, which is approximate at low multiplicity and absent once the band saturates (@sec-boundary).
-Frequency on a numeric axis therefore gets its own device: a count label giving $n(v)$ at the band, drawn by the same geom that draws the value label and on by default for bands above a count threshold.
-The three elements together form the numeric cue: the box says where the tie is and how far the spread extends, the value label says what the tied value is, and the count label says how many observations share it.
-At saturation the count label is not a fallback but the primary reading.
+A numeric box grows with its count as well: on any one axis a taller box holds more observations (@prp-frequency).
+But its height is proportional to $k - 1$ and not to $k$, the spacing $d_j$ that converts one into the other differs from axis to axis, and the height stops at the ceiling $\sigma\,\delta_j$.
+The box therefore ranks the tied values of an axis by frequency; it does not state a count.
+The count gets its own device: a count label giving $n(v)$ at the band, drawn by the same geom that draws the value label and on by default for bands above a count threshold.
+The three elements together form the numeric cue: the box says where the tie is, how far the spread extends, and how its count ranks on the axis; the value label says what the tied value is; and the count label says how many observations share it.
+For a band at the ceiling the count label is not a fallback but the primary reading.
 
 **The case against the box.**
 The box is the element of the cue most open to challenge, and the challenge is perceptual.
@@ -459,12 +571,13 @@ Four arguments can be made against drawing it on a numeric axis.
 Elements enclosed in a common region are seen as a unit, and the effect cannot be reduced to proximity or closure [@palmer1992].
 On a categorical axis that is the intended reading: a level is a unit.
 On a numeric axis the same enclosure turns each tied value into a bin, and an axis studded with bins reads as a set of levels, the reading the many-valued regime exists to avoid (@sec-regimes).
-Where every value on the grid is tied, as on petal width in `iris`, the boxes are separated only by $(1 - \sigma)\,\delta_j$; when that gap falls below what the eye resolves, they fuse into a column, and the reader sees one tie where the values differ.
+Where every value on the grid is tied, as on petal width in `iris`, the largest boxes are separated by as little as $(1 - \sigma)\,\delta_j$; when that gap falls below what the eye resolves, they fuse into a column, and the reader sees one tie where the values differ.
 
-*It offers a height that says nothing about frequency.*
+*It offers a height that is not the frequency a reader expects.*
 A graphic should express the facts in the data and only those facts [@mackinlay1986], and length is among the elementary judgments by which viewers extract a quantity from a graph [@cleveland1984].
 In the same plot, the height of a categorical box is a frequency.
-A numeric box has the same height at every value, so a reader who has learned the categorical convention is invited to read equal heights as equal counts.
+The height of a numeric box rises with the count too, but as $k - 1$ times a spacing that changes from axis to axis, and only up to a ceiling.
+A reader who has learned the categorical convention is invited to compare a numeric box with a categorical one, or numeric boxes on two different axes, as counts, and neither comparison is licensed (@prp-frequency).
 The shared grammar is a strength of the design (@sec-regimes); here it is also a liability.
 
 *It adds clutter where the display is densest.*
@@ -480,15 +593,19 @@ The evidence here is indirect: the tracing studies used distractor curves, not e
 The case for the box is the one made above: it marks the spread as artifact, and it does so with the convention the categorical axes already use.
 The two labels weaken that case, because the value label marks where the tie is and the count label states its size, and neither needs a box.
 What the labels do not show is the extent of the spread, and that is the box's remaining claim.
+The extent is also what the reader's diagnostic rests on: how close two bands come, and how full a band is, are both read from it.
 Argument does not settle the matter.
 The box stays the provisional default, and the comparison of the two cues, the box with its labels against the labels alone, is part of the second research question and is specified for the future perceptual study (Chapter 5).
 @fig-two-cues draws the two cues on the same axes, so that the arguments on both sides can be checked against what the reader sees.
+
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
 
 ![The two cues compared in the case against the box, on the axes and window of @fig-box-extent. Top: the gray box with the value label and the count label. Bottom: the two labels alone. Labels are shown for values shared by five or more flowers and are drawn in front of the lines. Without the box, the value label still marks where a tie is and the count label still states its size; what is no longer shown is how far the spread extends.](figures/fig_two_cues.png){#fig-two-cues fig-scap="The two cues compared: box with labels, and labels alone."}
 
 The rendering of the cue is a short pipeline that consumes the output of the tie-breaking step.
 `pcp_spread_ties()` stores the geometry of every band with its result, as the attribute `"pcp_ties"`; `pcp_tie_boxes()` turns that into a data frame of rectangles, with `boxwidth` setting their width, `min_n` suppressing boxes for bands of few observations, and `extent` choosing between the dot-placement region (the default) and the full allocation; and `geom_pcp_tieboxes()` draws them, mirroring `geom_pcp_boxes()` and `geom_pcp_labels()` on categorical axes.
 The boxes are added before `geom_pcp()` so that they sit behind the lines.
+Because `min_n` suppresses the boxes of small ties, the absence of a box shows the absence of a tie only when `min_n` is 2, and a figure that raises it should say so in its caption.
 With `labels = TRUE` each box displays the original tied value, recovered from the `pcp_level` column of the data or from the raw data passed through the `original` argument; the value label is particularly informative for integer-valued variables where many values may be tied at round numbers.
 With `counts = TRUE`, the default whenever the value labels are drawn, a count label giving $n(v)$ is placed beside every box that holds at least `count_min_n` observations, three unless the user changes it; `counts = FALSE` leaves it out.
 Each element of the cue is its own option: `box = FALSE` returns the labels without the box, so that a second call placed after `geom_pcp()` draws the labels in front of the lines.
@@ -501,144 +618,21 @@ boxes <- pcp_tie_boxes(iris_pcp, boxwidth = 0.25, min_n = 5,
                        original = iris_clean)
 
 ggplot(iris_pcp, aes_pcp()) +
-  geom_pcp_tieboxes(boxes) +                        # boxes BEHIND the lines
+  # boxes behind the lines
+  geom_pcp_tieboxes(boxes) +                        
   geom_pcp_axes() +
   geom_pcp(aes(colour = species), alpha = 0.5, linewidth = 0.3) +
-  geom_pcp_tieboxes(boxes, box = FALSE, labels = TRUE) +  # labels in front
+  # labels in front
+  geom_pcp_tieboxes(boxes, box = FALSE, labels = TRUE) +  
   geom_pcp_labels() +
   theme_pcp() +
   scale_color_manual("Species", values = species_colors) +
   theme(axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
 ```
 
-![Numerical ties in the `iris` data annotated with the full cue: a gray box on the dot-placement region of each band, the original tied value at the band center, and a count label for values shared by five or more flowers. The marginal frequency is carried by the count label and by the density of lines inside the box, not by the box's height.](figures/fig_annotated.png){#fig-annotated fig-scap="Numerical ties in the iris data annotated with boxes, value labels, and count labels."}
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
 
-## Application: Palmer Penguins {#sec-penguins}
+![Numerical ties in the `iris` data annotated with the full cue: a gray box on the dot-placement region of each band, the original tied value at the band center, and a count label for values shared by five or more flowers. The count is stated by the count label; the height of a box ranks the tied values of its axis by frequency.](figures/fig_annotated.png){#fig-annotated fig-scap="Numerical ties in the iris data annotated with boxes, value labels, and count labels."}
 
-The `iris` measurements tie because they are recorded to a tenth of a centimeter; the Palmer penguins measurements tie because they are recorded to the nearest millimeter or gram.
-@fig-penguins-spread applies `pcp_spread_ties()` to the four measurement variables of a subset of 14 complete cases per species ($n = 42$), processed `from-left` with $\sigma = 0.9$:
-
-```{r}
-#| label: penguins-code
-#| eval: false
-library(palmerpenguins)
-axes <- c("bill_length_mm", "bill_depth_mm", "flipper_length_mm", "body_mass_g")
-
-peng <- penguins %>%
-  tidyr::drop_na(all_of(axes)) %>%
-  group_by(species) %>% slice_head(n = 14) %>% ungroup()
-
-peng_pcp <- peng %>%
-  pcp_select(all_of(axes)) %>%
-  pcp_scale("uniminmax") %>%
-  ungroup() %>%                 # before spreading: ungroup() drops attributes
-  pcp_spread_ties("from-left", sigma = 0.9)
-
-bands <- attr(peng_pcp, "pcp_ties")   # inner_min, inner_max: dot-placement regions
-```
-
-In this subset ties occur at multiplicities of two to four.
-Flipper length carries the most, with eleven tied values, the largest of them, 193 mm, shared by four birds.
-Because the measurements are recorded at a resolution that is fine relative to their range, the scaled resolutions are small ($\delta_j \approx 0.005$, $0.013$, $0.019$, and $0.009$ for bill length, bill depth, flipper length, and body mass) and the bands are correspondingly thin.
-This is the small-$\delta_j$ regime in which the inter-band gap $(1 - \sigma)\,\delta_j$ falls below the default `min_gap`, and the gap diagnostic fires on all four axes.
-The magnified window shows what the full view cannot: within each band the observations are ordered by their adjusted positions on the bill-depth axis, the left neighbor, so the polylines entering the band do not cross inside it, and the margins between adjacent bands remain visible.
-
-![The Palmer penguins data (14 complete cases per species, $n = 42$) after `pcp_spread_ties("from-left", sigma = 0.9)`. Left: gray rectangles mark the dot-placement region $[L(v) + S^{-}(v),\, U(v) - S^{+}(v)]$ of every tied value, read from the `pcp_ties` attribute; they have the same height $\sigma\delta_j$ for every tied value on an axis, whatever its multiplicity. Right: a magnified window on the flipper-length axis around the value with the largest multiplicity (193 mm, $k = 4$). Within each band the tied observations are ordered by their adjusted positions on the bill-depth axis, so the polylines entering the band do not cross inside it, and the gaps between adjacent bands remain visible.](figures/fig_penguins_spread.png){#fig-penguins-spread fig-scap="The Palmer penguins data after resolution-anchored spreading, with a magnified window."}
-
-@fig-penguins-labels adds the original tied value beside each band, the numerical analog of `geom_pcp_labels()`, using the labels that `pcp_tie_boxes()` recovers from the raw data, and, where three or more penguins share the value, the count $n(v)$.
-Labels are placed at the band center, which is the true value $v$, so the displacement inside the band can be read as artifact and the value recovered exactly.
-The band has the same height at every value, so the count label is the only element of the cue that states frequency.
-Labels are drawn for the largest bands first, and a label that would overlap one already drawn is omitted; this is the clutter threshold below which `pcp_tie_boxes()` suppresses boxes through `min_n`.
-On the full data (333 complete cases) the same four axes enter the saturation regime of @sec-boundary: body mass, recorded on a 25 g grid over a range of 3600 g, has nine values shared by eight or more birds, and the package vignette (@sec-implementation) shows that plot with boxes for bands of at least eight birds.
-
-![The layout of @fig-penguins-spread with each tie band labeled by its original value, placed at the band center, and by the count $n(v)$ where three or more penguins share the value. Labels for the largest bands are drawn first, and a label that would overlap one already drawn is omitted.](figures/fig_penguins_labels.png){#fig-penguins-labels fig-scap="The Palmer penguins data with tie bands labeled by their original values."}
-
-The script `make_method_figures.R`, in the `scripts/` folder of the dissertation source, contains the code for both figures, including the magnified window.
-
-## Comparison with Existing Treatments: Flea Beetles {#sec-flea}
-
-The penguins figures show the method working; they do not show how it compares with what a user would otherwise do.
-@fig-flea makes that comparison on the flea beetle data [@lubischew1962], 74 beetles of three species measured on six integer-valued variables, restricted to the four measurements in the regime the method is built for (@sec-regimes): `tars1`, `tars2`, `aede1`, and `aede3` take 46, 33, 34, and 33 distinct values, and on each of them between 48 and 62 of the 74 beetles share their value with at least one other beetle, in groups of up to seven.
-A user facing these axes has four options, and the figure draws all four.
-Leaving the values exact collapses each tie to a point.
-Jitter separates the lines, at random and without regard to the neighboring axis, so lines cross inside the jittered region and the displacement is unrelated to the data.
-Coercion, the treatment `pcp_arrange()` offers, turns each axis into 33 to 46 thin, equally spaced boxes and discards the metric scale: the two beetles at the largest gaps in the data, 19 units on `tars1` and 11 on `aede3`, sit one level-gap from their neighbors as every other beetle does.
-`pcp_spread_ties()` separates the tied lines, orders them by the neighboring axis, bounds the displacement by the resolution, marks the region, and keeps the axis metric, so the two beetles stand apart as they do under exact values and jitter.
-The figure shows what is drawn; whether viewers trace observations more reliably through spread ties than through exact or jittered ones is the question of the viewer study planned for Chapter 4.
-
-![The four treatments a user can apply to the flea beetle data (74 beetles, three species) on four integer-valued measurements with 33 to 46 distinct values each. Top left: exact values, where tied observations coincide. Top right: jitter at the `ggplot2` default, a uniform offset within 40% of the axis resolution, applied to every observation. Bottom left: each variable coerced to a factor and arranged with `pcp_arrange()`; every distinct value becomes a level, box height encodes frequency, and every gap is drawn the same, so each axis becomes a ladder of thin boxes. Bottom right: `pcp_spread_ties()` ($\sigma = 0.9$, `from-left`), with gray rectangles on the dot-placement regions of the tied values. The black lines are the beetles at the two largest gaps in the data, 19 units on `tars1` and 11 on `aede3`; the three numeric treatments show both as outlying, and coercion places each one level-gap from its neighbor. At this scale the three numeric treatments share one geometry; they differ inside the ties, in whether lines there are separated, ordered, bounded, and marked. The two few-valued measurements, `head` (13 values) and `aede2` (9), are omitted.](figures/fig_flea_treatments.png){#fig-flea width="100%" fig-scap="Four treatments of ties on the flea beetle data."}
-
-@fig-flea applies one treatment to every axis.
-A user does not have to: the treatments are chosen by regime, axis by axis (@sec-regimes).
-In @fig-flea-regimes all six measurements are shown.
-`aede2` takes nine values and is converted to a factor, so `pcp_arrange()` breaks its ties and its boxes show frequency by height.
-The other five stay numeric and `pcp_spread_ties()` spreads their ties within the resolution; `head`, with 13 values, is the boundary case and is kept numeric here.
-One call, `pcp_arrange_unified()`, applies both steps.
-
-```{r}
-#| label: flea-regimes-code
-#| eval: false
-flea_two <- flea %>%
-  mutate(aede2 = factor(aede2)) %>%        # few levels: break its ties as a factor
-  pcp_select(species, 2:7, species) %>%
-  pcp_scale() %>%
-  pcp_arrange_unified("from-right", min_gap = 0)
-
-flea_boxes <- pcp_tie_boxes(flea_two, boxwidth = 0.15, min_n = 4)
-
-ggplot(flea_two, aes_pcp()) +
-  geom_pcp_tieboxes(flea_boxes) +
-  geom_pcp_axes() +
-  geom_pcp(aes(colour = species), alpha = 0.7) +
-  geom_pcp_tieboxes(flea_boxes, box = FALSE, labels = TRUE) +
-  geom_pcp_boxes(boxwidth = 0.15) +
-  geom_pcp_labels() +
-  theme_pcp()
-```
-
-![Two regimes in one plot of the flea beetle data, with species at both ends. `aede2` (nine values) is treated as a factor: its levels are boxes whose height is frequency. The other five measurements are numeric: each tied value has a gray box of fixed height at its true position, and values shared by four or more beetles carry a value label and a count label. The metric scale of the numeric axes is intact, and the frequency reading of the factor axis is intact.](figures/fig_flea_regimes.png){#fig-flea-regimes width="100%" fig-scap="Two regimes in one plot of the flea beetle data."}
-
-## Implementation Notes {#sec-implementation}
-
-The module depends only on base R internally, so it adds nothing to `ggpcp`'s existing dependencies, and it expects exactly the columns that the standard pipeline produces (`pcp_id`, `pcp_x`, `pcp_y`, `pcp_yend`, and `pcp_class`), failing with an informative message when an earlier pipeline step has been skipped.
-Numerical axes are detected automatically by their `pcp_class`, with factor axes left untouched, and a `vars` argument, which takes a `tidyselect` specification, allows the spread to be restricted to selected axes when only some numerical variables warrant tie-breaking, for instance the coarsely measured ones where ties are frequent.
-The band geometry of every tied value (value, multiplicity, allocation, interior region, and spacing) is attached to the result as the attribute `pcp_ties`, so that the annotation layer and any later diagnostic can read it without recomputation.
-
-Two diagnostics warn when the display is likely to be misread.
-The first fires when the inter-band gap $(1 - \sigma)\,\delta_j$ falls below `min_gap` (provisionally 0.005 of the axis), in which case adjacent bands may visually merge; on `iris` it fires on every numerical axis at $\sigma = 0.9$, because the measurements are fine-grained relative to their range.
-The second fires when the within-band spacing $\Delta(v)$ falls below `min_spacing` (provisionally 0.001), the saturation regime of high tie multiplicity in which individual observations overplot inside a band.
-Both warnings name the axes, and for saturation the values, that are affected.
-
-Implementation proceeds in three phases, and the first is complete.
-Phase 1 built the core algorithm as `pcp_spread_ties()`, a fourth data-wrangling step after `pcp_select()`, `pcp_scale()`, and `pcp_arrange()`: the three processing modes, the separation parameter `sigma`, clamped bands, the per-axis `tidyselect` interface (`vars`), the `center` and `center_reference` arguments, and the two diagnostics above; `pcp_arrange_unified()` runs the categorical and numerical steps in one call.
-The cue is built as well: `pcp_tie_boxes()` and `geom_pcp_tieboxes()` draw the boxes, their value labels, and their count labels (@sec-annotation).
-Phase 2 adds what remains of the specification: the `resolution` argument and its diagnostic (@sec-algorithm), unit tests in the package's `testthat` layout, and reference documentation.
-Phase 3 documents the provisional defaults together with the sensitivity-analysis evidence of Chapter 4, so that the future calibration study can refine rather than establish them.
-The package vignette, *Breaking ties on numeric axes*, exercises the built components on `iris`, the flea beetle data, and the Palmer penguins; it sets `min_gap = 0` on `iris` to acknowledge the gap warning, which at $\sigma = 0.9$ fires whenever $\delta_j < 0.05$, that is, on any axis whose range spans more than twenty grid steps.
-The many-valued regime the method is built for therefore triggers the warning at the provisional defaults, and the pairing of $\sigma$ with `min_gap` is part of what the second research question must settle.
-
-The default band-separation parameter $\sigma = 0.9$ is provisional, reserving a tenth of each band for the inter-band margins.
-@fig-sigma shows what the parameter trades, in the window of @fig-box-extent.
-At $\sigma = 0.5$ half of each allocation is gap: neighboring bands stand well apart, and the lines inside a band are packed into half the resolution.
-At $\sigma = 0.9$ the lines inside a band have nearly the whole resolution to themselves, and the gap between neighbors is a tenth of it.
-The provisional default sits at the end where the observations in a band are easiest to tell apart and the bands themselves are hardest; which end a viewer needs is the question the second research question asks.
-
-```{r}
-#| label: sigma-code
-#| eval: false
-sigma_panels <- lapply(c(0.5, 0.7, 0.9), function(s) {
-  before %>%
-    pcp_spread_ties("from-right", sigma = s, min_gap = 0) %>%
-    window_panel(title = sprintf("sigma = %.1f", s))   # see make_method_figures.R
-})
-
-patchwork::wrap_plots(sigma_panels, nrow = 1)
-```
-
-![The separation parameter, in the window of @fig-box-extent: the same three `iris` axes and the same tied values at $\sigma = 0.5$, $0.7$, and $0.9$. Each box covers $\sigma\,\delta_j$ and the gap between neighboring boxes is $(1 - \sigma)\,\delta_j$; on petal width, where $\delta_j = 0.042$, the gap is 0.021, 0.012, and 0.004 of the axis. The allocation, and so the position of every band, is the same in all three panels.](figures/fig_sigma.png){#fig-sigma fig-scap="Effect of the band-separation parameter sigma on the iris data."}
-
-The next chapter examines this trade-off systematically: how the choice of $\sigma$ balances the legibility of individual observations against the visual separation of bands, and how much spread is too much.
-
-The behavior described above is not asserted but verified.
-A base-R test suite constructs `ggpcp`-style data by hand and checks each guarantee the method claims: that bands stay within $[v - \sigma\delta_j/2,\, v + \sigma\delta_j/2]$ away from the boundaries, that spacing equals $\sigma S(v)/(k-1)$ and is uniform, that within-band order matches the reference axis, that untied and factor values are left unchanged, that sequential processing propagates adjusted positions across tied axes, that the initial axis of each sweep is spread in input order, that boundary, tolerance, and single-value cases behave as specified, that both diagnostics fire when they should and only then, that `center_reference` seeds the center axis as specified, and that the annotation boxes recover the correct original values and respect `min_n`.
-All 36 checks pass against the current implementation (@sec-appendix-tests), which gives the method a concrete operational definition: it is the algorithm that satisfies these properties, and the properties are what the following chapter evaluates against alternatives.
+The chapter has specified the method: where it applies, how it places tied observations, what it guarantees, and how it marks what it has done.
+Chapter 4 turns to the method as software, its implementation in `ggpcp` and its application to data.

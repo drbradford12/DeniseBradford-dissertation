@@ -1,0 +1,388 @@
+# Implementation and Applications {#sec-implementation-applications}
+
+Chapter 3 specified the method on paper.
+This chapter is about the method as software.
+The construction is one function, `pcp_spread_ties()`, a fourth step in the `ggpcp` pipeline after `pcp_select()`, `pcp_scale()`, and `pcp_arrange()`.
+The first half of the chapter describes the software: the function and its place in the pipeline (@sec-implementation), the data it expects and returns (@sec-data-structure), its arguments, taken one at a time (@sec-arguments), the layers built on its result (@sec-layers), and the tests that verify it (@sec-verification).
+The second half applies it (@sec-applications): to the Palmer penguins (@sec-penguins), to the flea beetle measurements beside the treatments a user has today (@sec-flea), and to both regimes of the flea data in one plot (@sec-flea-regimes).
+The computational benchmarking of the layout (@sec-benchmarking) follows, and the chapter closes with the state of the implementation and the plan for submitting the extension to CRAN (@sec-cran).
+
+*A note on the code and figures.*
+As in Chapter 3, the code listings are taken from the accompanying `pcp_spread_ties.R` source (@sec-appendix-code) and are shown with `eval: false`, with the resulting figures embedded as images.
+They assume the packages and objects of the setup listing in that chapter; the penguins listing also requires `palmerpenguins`.
+The figures were drawn before the common spacing of Step 4 (@sec-algorithm) was adopted, so in them every band on an axis has the same height; they are to be regenerated from the revised code, and the text and captions describe the construction as Chapter 3 specifies it.
+
+## The `pcp_spread_ties()` Step {#sec-implementation}
+
+The data-wrangling pipeline of `ggpcp` has three steps [@vanderplas2023].
+`pcp_select()` chooses the variables and reshapes the data to long form, `pcp_scale()` places every axis on a common vertical scale, and `pcp_arrange()` breaks the ties on categorical axes.
+`pcp_spread_ties()` is a fourth step of the same kind.
+It takes the result of the earlier steps, changes the vertical positions of tied observations on numerical axes, and returns a data frame that the existing geoms draw without modification.
+
+```{r}
+#| label: minimal-code
+#| eval: false
+iris_pcp <- iris %>%
+  pcp_select(Sepal.Length:Petal.Width) %>%
+  pcp_scale() %>%
+  pcp_spread_ties("from-left", sigma = 0.9)
+
+ggplot(iris_pcp, aes_pcp()) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.7) +
+  theme_pcp()
+```
+
+<!-- TODO: confirm that this minimal listing runs as written against pcp_spread_ties.R, and decide whether it needs its own figure or can point to the iris figure of Chapter 3. -->
+
+The call has the form of `pcp_arrange()`: a processing mode first, then the parameters of the layout.
+Nothing else in the plot specification changes.
+A user who already draws generalized parallel coordinate plots adds one line to the pipeline, and a user who does not want the spread removes it.
+
+The module depends only on base R internally, so it adds nothing to `ggpcp`'s existing dependencies.
+
+## Data Structure {#sec-data-structure}
+
+The step reads and writes the long-form data frame that the standard pipeline produces.
+What a user needs to know about that structure is what the step requires, what it changes, and what it attaches.
+
+*What it requires.*
+The function expects exactly the columns that the standard pipeline produces: `pcp_id`, `pcp_x`, `pcp_y`, `pcp_yend`, and `pcp_class`.
+It fails with an informative message when an earlier pipeline step has been skipped.
+
+*What it changes.*
+Numerical axes are detected automatically by their `pcp_class`.
+On those axes the positions of tied observations are replaced by their positions within the band; untied values are left where they are.
+Factor axes are left untouched, so the step can follow `pcp_arrange()` without disturbing it.
+
+*What it attaches.*
+The band geometry of every tied value (value, multiplicity, allocation, interior region, and spacing) is attached to the result as the attribute `pcp_ties`, so that the annotation layer and any later diagnostic can read it without recomputation.
+
+```{r}
+#| label: attribute-code
+#| eval: false
+bands <- attr(iris_pcp, "pcp_ties")   # one row per tied value per axis
+```
+
+The attribute has one consequence for the order of the pipeline.
+`dplyr::ungroup()` drops attributes, so data that were grouped upstream are ungrouped before the spread and not after it; the penguins listing of @sec-penguins shows the pattern.
+
+## Arguments {#sec-arguments}
+
+The layout is controlled by a small set of arguments:
+
+- the processing mode, which sets the order in which axes are spread (@sec-arg-mode);
+- `sigma`, the separation parameter (@sec-arg-sigma);
+- `vars`, which restricts the spread to selected axes (@sec-arg-vars);
+- `center` and `center_reference`, which apply to one processing mode (@sec-arg-center);
+- `min_gap` and `min_spacing`, the thresholds of the two diagnostics (@sec-arg-diagnostics).
+
+Two further arguments, `spacing` and `resolution`, are specified in Chapter 3 and not yet built (@sec-arg-planned).
+
+### Processing mode {#sec-arg-mode}
+
+The first argument names the processing mode.
+There are three, `"from-left"`, `"from-right"`, and `"from-both"`, and the first two carry the meaning they have in `pcp_arrange()` [@vanderplas2023].
+Under `"from-left"` the axes are processed from left to right, and the tied observations in a band are ordered by their positions on the axis to the left.
+Under `"from-right"` the sweep runs the other way and the reference is the right neighbor.
+Processing is sequential: the positions an axis passes to its neighbor are the adjusted ones, so the order established on one tied axis propagates to the next.
+The initial axis of a sweep has no reference, and its ties are spread in input order.
+
+```{r}
+#| label: mode-code
+#| eval: false
+left  <- before %>% pcp_spread_ties("from-left",  sigma = 0.9)
+right <- before %>% pcp_spread_ties("from-right", sigma = 0.9)
+both  <- before %>% pcp_spread_ties("from-both",  sigma = 0.9)
+```
+
+<!-- NEW FIGURE NEEDED: the three processing modes side by side on the iris window of @fig-box-extent, with the same sigma. The paragraph below is to be completed from that figure. -->
+
+The mode changes the order of observations within a band and nothing else.
+The allocation, the height of every band, and the spacing are the same in all three, so a figure drawn under one mode differs from a figure drawn under another only in which line occupies which position inside a tie.
+The choice follows the direction in which the plot is to be read: a band is free of crossings on the side of its reference axis (@sec-algorithm).
+
+### The separation parameter `sigma` {#sec-arg-sigma}
+
+`sigma`, on the open interval $(0, 1)$, sets how much of each allocation the band may occupy.
+The default, $\sigma = 0.9$, is provisional, reserving at least a tenth of each allocation for the margins between bands.
+@fig-sigma shows what the parameter trades, in the window of @fig-box-extent.
+At $\sigma = 0.5$ at least half of each allocation is gap: neighboring bands stand well apart, and the largest band is packed into half the resolution, which tightens the common spacing of the whole axis.
+At $\sigma = 0.9$ the largest band has nearly the whole resolution to itself, and the gap to its neighbors can be as small as a tenth of it.
+The provisional default sits at the end where the observations in a band are easiest to tell apart and the bands themselves are hardest; which end a viewer needs is the question the second research question asks.
+
+```{r}
+#| label: sigma-code
+#| eval: false
+sigma_panels <- lapply(c(0.5, 0.7, 0.9), function(s) {
+  before %>%
+    pcp_spread_ties("from-right", sigma = s, min_gap = 0) %>%
+    window_panel(title = sprintf("sigma = %.1f", s))   # see make_method_figures.R
+})
+
+patchwork::wrap_plots(sigma_panels, nrow = 1)
+```
+
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
+
+![The separation parameter, in the window of @fig-box-extent: the same three `iris` axes and the same tied values at $\sigma = 0.5$, $0.7$, and $0.9$. The largest box on an axis covers $\sigma\,\delta_j$ and the gap between neighboring boxes is at least $(1 - \sigma)\,\delta_j$; on petal width, where $\delta_j = 0.042$, that least gap is 0.021, 0.012, and 0.004 of the axis. The allocation, and so the position of every band, is the same in all three panels.](figures/fig_sigma.png){#fig-sigma fig-scap="Effect of the band-separation parameter sigma on the iris data."}
+
+The sensitivity analysis (@sec-benchmarking) examines this trade-off systematically: how the choice of $\sigma$ balances the legibility of individual observations against the visual separation of bands, and how much spread is too much.
+
+### Selecting axes with `vars` {#sec-arg-vars}
+
+By default every numerical axis is spread.
+The `vars` argument, which takes a `tidyselect` specification, restricts the spread to selected axes.
+This serves the case in which only some numerical variables warrant tie-breaking, for instance the coarsely measured ones where ties are frequent.
+
+```{r}
+#| label: vars-code
+#| eval: false
+# TODO: check the form of the tidyselect specification against pcp_spread_ties.R
+iris %>%
+  pcp_select(Sepal.Length:Petal.Width) %>%
+  pcp_scale() %>%
+  pcp_spread_ties("from-left", vars = c(Petal.Length, Petal.Width))
+```
+
+<!-- NEW FIGURE NEEDED: one plot with the spread applied to a subset of the axes, beside the same plot with the spread on every axis. -->
+
+An axis that is not selected is drawn at its exact values, as it would be without the step.
+The argument is what lets the treatment of ties be chosen axis by axis: the regimes of @sec-regimes are properties of a variable and not of a data set, and @sec-flea-regimes applies two of them in one plot.
+
+### `center` and `center_reference` {#sec-arg-center}
+
+Two arguments apply to the `"from-both"` mode only.
+`center` and `center_reference` specify the seam of that mode: the axis at which its sweeps meet, and the reference by which the ties on that axis are ordered.
+The center axis is the one case in which the reference is a choice and not a consequence of the direction of the sweep, and `center_reference` makes that choice explicit.
+
+<!-- TODO: complete from Chapter 3 and pcp_spread_ties.R. Needed here: the values each argument accepts and its default, a listing, and a figure showing the same data under two settings of center_reference. This draft states only what the test suite and the project memos document. -->
+
+### The diagnostics: `min_gap` and `min_spacing` {#sec-arg-diagnostics}
+
+The method reports its limits twice, once to the analyst and once to the reader.
+Two warnings address the analyst, when the layout is computed and the display is likely to be misread.
+The first fires when the smallest gap that the layout leaves between the bands of adjacent values falls below `min_gap` (provisionally 0.005 of the axis), in which case adjacent bands may visually merge; on `iris` at $\sigma = 0.9$ it fires on petal length, where 1.4 cm and 1.5 cm are each shared by 13 flowers, and on sepal length, where 5.0 cm and 5.1 cm are shared by 10 and 9.
+The second fires when the common spacing $d_j$ falls below `min_spacing` (provisionally 0.001), the regime in which individual observations overplot; because one spacing serves the whole axis, a whole axis reaches it at once (@sec-boundary).
+Both warnings name the axes that are affected, and the second names the value that sets the spacing.
+
+Either warning is acknowledged by setting its threshold to zero.
+
+```{r}
+#| label: diagnostics-code
+#| eval: false
+iris %>%
+  pcp_select(Sepal.Length:Petal.Width) %>%
+  pcp_scale() %>%
+  pcp_spread_ties("from-left", sigma = 0.9, min_gap = 0)   # gap warning acknowledged
+```
+
+The tie boxes address the reader, in the plot (@sec-annotation).
+A warning is seen once, at the console, by the person who made the figure; the boxes carry the same two conditions to the person who reads it, as boxes that nearly touch and as boxes whose lines cannot be told apart.
+A warning silenced with `min_gap = 0` or `min_spacing = 0` is therefore silenced for the analyst only, and the boxes are how the limit still reaches the reader.
+
+The gap warning is common at the provisional defaults, and the reason is arithmetic.
+The gap comes down to its floor, $(1 - \sigma)\,\delta_j$, between two values one step apart whose bands both fill their share, and at $\sigma = 0.9$ that floor is below `min_gap` whenever $\delta_j < 0.05$, that is, on any axis whose range spans more than twenty grid steps.
+The many-valued regime the method is built for can therefore trigger the warning at the provisional defaults, and the pairing of $\sigma$ with `min_gap` is part of what the second research question must settle.
+
+### Arguments specified and not yet built {#sec-arg-planned}
+
+Chapter 3 specifies two arguments that the current code does not have.
+The `spacing` argument of Step 4 and the `resolution` argument, with its diagnostic, are described in @sec-algorithm.
+Until they are built, the spacing and the resolution are the defaults of that section.
+The built spacing is $d_j = \min_v \sigma S(v)/(k_v - 1)$, the largest at which no band exceeds its share of its allocation; it equals @eq-common unless a value at an end of the axis, where the allocation is halved, sets the spacing, and then no band is cut off at the ceiling.
+
+## Layers Built on the Step {#sec-layers}
+
+`pcp_spread_ties()` changes positions and draws nothing.
+Two further components complete the software: a pair of functions that draw the cue of @sec-annotation from the `pcp_ties` attribute, and a wrapper that runs the categorical and numerical steps together.
+
+### Tie boxes and their labels {#sec-tieboxes}
+
+`pcp_tie_boxes()` reads the `pcp_ties` attribute and returns one row per tied value, with the extent of its box and the labels that belong to it.
+`geom_pcp_tieboxes()` draws that data frame.
+The box, the value label, and the count label are separate options of the geom, so each can be placed in its own layer.
+
+```{r}
+#| label: tieboxes-code
+#| eval: false
+boxes <- pcp_tie_boxes(iris_pcp, boxwidth = 0.15, min_n = 4)
+
+ggplot(iris_pcp, aes_pcp()) +
+  geom_pcp_tieboxes(boxes) +                              # boxes, behind the lines
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.7) +
+  geom_pcp_tieboxes(boxes, box = FALSE, labels = TRUE) +  # labels, in front
+  theme_pcp()
+```
+
+<!-- NEW FIGURE NEEDED, or a pointer to the corresponding iris figure of Chapter 3 / the vignette. -->
+
+The listing uses the geom twice, and the order is deliberate: the boxes are drawn behind the lines, where they mark a region without covering what is in it, and the labels are drawn in front, where they stay legible.
+The value label is the original tied value, recovered from the raw data, and it is the numerical analog of `geom_pcp_labels()`.
+The count label states $n(v)$.
+`min_n` is the clutter threshold: values shared by fewer than `min_n` observations receive no box.
+
+The package vignette, *Breaking ties on numeric axes*, exercises the built components on `iris`, the flea beetle data, and the Palmer penguins.
+It draws the boxes behind the lines and their labels in front, and it shows the cue in zoomed panels, where the reader's diagnostic can be read at the scale of a band.
+It sets `min_gap = 0` on `iris` to acknowledge the gap warning.
+
+### Both kinds of tie in one call: `pcp_arrange_unified()` {#sec-unified}
+
+A plot with factor axes and numerical axes needs both tie-breaking steps, `pcp_arrange()` for the first and `pcp_spread_ties()` for the second.
+`pcp_arrange_unified()` runs the categorical and numerical steps in one call, with one processing mode for both.
+
+```{r}
+#| label: unified-code
+#| eval: false
+flea %>%
+  pcp_select(species, 2:7, species) %>%
+  pcp_scale() %>%
+  pcp_arrange_unified("from-right")
+```
+
+The wrapper is a convenience and adds no behavior of its own.
+Its use is shown on the flea beetle data in @sec-flea-regimes.
+
+## Verification {#sec-verification}
+
+The behavior described above is not asserted but verified.
+A base-R test suite constructs `ggpcp`-style data by hand and checks each guarantee the method claims: that bands stay within $[v - \sigma\delta_j/2,\, v + \sigma\delta_j/2]$ away from the boundaries, that spacing equals $\sigma S(v)/(k-1)$ and is uniform, that within-band order matches the reference axis, that untied and factor values are left unchanged, that sequential processing propagates adjusted positions across tied axes, that the initial axis of each sweep is spread in input order, that boundary, tolerance, and single-value cases behave as specified, that both diagnostics fire when they should and only then, that `center_reference` seeds the center axis as specified, and that the annotation boxes recover the correct original values and respect `min_n`.
+All 36 checks pass against the current implementation (@sec-appendix-tests), which gives the method a concrete operational definition: it is the algorithm that satisfies these properties, and the properties are what the benchmarking evaluates against alternatives.
+The checks on spacing and band extent were written for the earlier construction, in which every band on an axis had the same height, and are to be revised with the code.
+
+## Applications {#sec-applications}
+
+The examples that follow use the function on data.
+Each begins with what the data are and why they tie, shows the call, and then reads the figure.
+
+### Palmer penguins: ties from measurement resolution {#sec-penguins}
+
+The `iris` measurements tie because they are recorded to a tenth of a centimeter; the Palmer penguins measurements [@horst2020] tie because they are recorded to the nearest millimeter or gram.
+The grid is fine relative to the range of each variable, so the example asks what the method does when ties are real and the room for them is small.
+@fig-penguins-spread applies `pcp_spread_ties()` to the four measurement variables of a subset of 14 complete cases per species ($n = 42$), processed `from-left` with $\sigma = 0.9$:
+
+```{r}
+#| label: penguins-code
+#| eval: false
+library(palmerpenguins)
+axes <- c("bill_length_mm", "bill_depth_mm", "flipper_length_mm", "body_mass_g")
+
+peng <- penguins %>%
+  tidyr::drop_na(all_of(axes)) %>%
+  group_by(species) %>% slice_head(n = 14) %>% ungroup()
+
+peng_pcp <- peng %>%
+  pcp_select(all_of(axes)) %>%
+  pcp_scale("uniminmax") %>%
+  ungroup() %>%                 # before spreading: ungroup() drops attributes
+  pcp_spread_ties("from-left", sigma = 0.9)
+
+bands <- attr(peng_pcp, "pcp_ties")   # inner_min, inner_max: dot-placement regions
+```
+
+In this subset ties occur at multiplicities of two to four.
+Flipper length carries the most, with eleven tied values, the largest of them, 193 mm, shared by four birds.
+Because the measurements are recorded at a resolution that is fine relative to their range, the scaled resolutions are small ($\delta_j \approx 0.005$, $0.013$, $0.019$, and $0.009$ for bill length, bill depth, flipper length, and body mass) and the bands are correspondingly thin.
+This is the small-$\delta_j$ regime in which the inter-band gap $(1 - \sigma)\,\delta_j$ falls below the default `min_gap`, and the gap diagnostic fires on all four axes.
+The magnified window shows what the full view cannot: within each band the observations are ordered by their adjusted positions on the bill-depth axis, the left neighbor, so the polylines entering the band do not cross inside it, and the margins between adjacent bands remain visible.
+
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
+
+![The Palmer penguins data (14 complete cases per species, $n = 42$) after `pcp_spread_ties("from-left", sigma = 0.9)`. Left: gray rectangles mark the dot-placement region $[L(v) + S^{-}(v),\, U(v) - S^{+}(v)]$ of every tied value, read from the `pcp_ties` attribute; their height is $(k - 1)\,d_j$, so it grows with the multiplicity at one spacing per axis and never exceeds $\sigma\delta_j$. Right: a magnified window on the flipper-length axis around the value with the largest multiplicity (193 mm, $k = 4$). Within each band the tied observations are ordered by their adjusted positions on the bill-depth axis, so the polylines entering the band do not cross inside it, and the gaps between adjacent bands remain visible.](figures/fig_penguins_spread.png){#fig-penguins-spread fig-scap="The Palmer penguins data after resolution-anchored spreading, with a magnified window."}
+
+The spread separates the lines; it does not say what value a band stands for.
+@fig-penguins-labels adds the original tied value beside each band, the numerical analog of `geom_pcp_labels()`, using the labels that `pcp_tie_boxes()` recovers from the raw data, and, where three or more penguins share the value, the count $n(v)$.
+Labels are placed at the band center, which is the true value $v$, so the displacement inside the band can be read as artifact and the value recovered exactly.
+The height of a band ranks the values of an axis by frequency (@prp-frequency), and the count label is the element of the cue that states the count.
+Labels are drawn for the largest bands first, and a label that would overlap one already drawn is omitted; this is the clutter threshold below which `pcp_tie_boxes()` suppresses boxes through `min_n`.
+
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
+
+![The layout of @fig-penguins-spread with each tie band labeled by its original value, placed at the band center, and by the count $n(v)$ where three or more penguins share the value. Labels for the largest bands are drawn first, and a label that would overlap one already drawn is omitted.](figures/fig_penguins_labels.png){#fig-penguins-labels fig-scap="The Palmer penguins data with tie bands labeled by their original values."}
+
+The subset was chosen so that individual lines can be followed.
+On the full data (333 complete cases) the same four axes enter the saturation regime of @sec-boundary: body mass, recorded on a 25 g grid over a range of 3600 g, has nine values shared by eight or more birds, and the package vignette (@sec-tieboxes) shows that plot with boxes for bands of at least eight birds.
+
+The script `make_method_figures.R`, in the `scripts/` folder of the dissertation source, contains the code for both figures, including the magnified window.
+
+### Flea beetles: four treatments of the same ties {#sec-flea}
+
+The penguins figures show the method working; they do not show how it compares with what a user would otherwise do.
+@fig-flea makes that comparison on the flea beetle data [@lubischew1962], 74 beetles of three species measured on six integer-valued variables, restricted to the four measurements in the regime the method is built for (@sec-regimes): `tars1`, `tars2`, `aede1`, and `aede3` take 46, 33, 34, and 33 distinct values, and on each of them between 48 and 62 of the 74 beetles share their value with at least one other beetle, in groups of up to seven.
+A user facing these axes has four options, and the figure draws all four.
+
+- *Exact values.* Leaving the values exact collapses each tie to a point.
+- *Jitter.* Jitter separates the lines, at random and without regard to the neighboring axis, so lines cross inside the jittered region and the displacement is unrelated to the data.
+- *Coercion to a factor.* Coercion, the treatment `pcp_arrange()` offers, turns each axis into 33 to 46 thin, equally spaced boxes and discards the metric scale: the two beetles at the largest gaps in the data, 19 units on `tars1` and 11 on `aede3`, sit one level-gap from their neighbors as every other beetle does.
+- *Spreading within the resolution.* `pcp_spread_ties()` separates the tied lines, orders them by the neighboring axis, bounds the displacement by the resolution, marks the region, and keeps the axis metric, so the two beetles stand apart as they do under exact values and jitter.
+
+The figure shows what is drawn; whether viewers trace observations more reliably through spread ties than through exact or jittered ones is the question the human-subjects study set up in Chapter 5 is built to answer.
+
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
+
+![The four treatments a user can apply to the flea beetle data (74 beetles, three species) on four integer-valued measurements with 33 to 46 distinct values each. Top left: exact values, where tied observations coincide. Top right: jitter at the `ggplot2` default, a uniform offset within 40% of the axis resolution, applied to every observation. Bottom left: each variable coerced to a factor and arranged with `pcp_arrange()`; every distinct value becomes a level, box height encodes frequency, and every gap is drawn the same, so each axis becomes a ladder of thin boxes. Bottom right: `pcp_spread_ties()` ($\sigma = 0.9$, `from-left`), with gray rectangles on the dot-placement regions of the tied values. The black lines are the beetles at the two largest gaps in the data, 19 units on `tars1` and 11 on `aede3`; the three numeric treatments show both as outlying, and coercion places each one level-gap from its neighbor. At this scale the three numeric treatments share one geometry; they differ inside the ties, in whether lines there are separated, ordered, bounded, and marked. The two few-valued measurements, `head` (13 values) and `aede2` (9), are omitted.](figures/fig_flea_treatments.png){#fig-flea width="100%" fig-scap="Four treatments of ties on the flea beetle data."}
+
+### Flea beetles: two regimes in one plot {#sec-flea-regimes}
+
+@fig-flea applies one treatment to every axis.
+A user does not have to: the treatments are chosen by regime, axis by axis (@sec-regimes).
+In @fig-flea-regimes all six measurements are shown.
+`aede2` takes nine values and is converted to a factor, so `pcp_arrange()` breaks its ties and its boxes show frequency by height.
+The other five stay numeric and `pcp_spread_ties()` spreads their ties within the resolution; `head`, with 13 values, is the boundary case and is kept numeric here.
+One call, `pcp_arrange_unified()`, applies both steps (@sec-unified).
+
+```{r}
+#| label: flea-regimes-code
+#| eval: false
+flea_two <- flea %>%
+  mutate(aede2 = factor(aede2)) %>%        # few levels: break its ties as a factor
+  pcp_select(species, 2:7, species) %>%
+  pcp_scale() %>%
+  pcp_arrange_unified("from-right", min_gap = 0)
+
+flea_boxes <- pcp_tie_boxes(flea_two, boxwidth = 0.15, min_n = 4)
+
+ggplot(flea_two, aes_pcp()) +
+  geom_pcp_tieboxes(flea_boxes) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = species), alpha = 0.7) +
+  geom_pcp_tieboxes(flea_boxes, box = FALSE, labels = TRUE) +
+  geom_pcp_boxes(boxwidth = 0.15) +
+  geom_pcp_labels() +
+  theme_pcp()
+```
+
+The listing is the whole specification of the plot.
+The only line that distinguishes the regimes is the `mutate()` that declares `aede2` a factor; everything after it treats each axis according to its class.
+
+<!-- REGENERATE this figure: it was drawn with the earlier construction, in which every band on an axis had the same height. -->
+
+![Two regimes in one plot of the flea beetle data, with species at both ends. `aede2` (nine values) is treated as a factor: its levels are boxes whose height is frequency. The other five measurements are numeric: each tied value has a gray box at its true position, no taller than the resolution, and values shared by four or more beetles carry a value label and a count label. The metric scale of the numeric axes is intact, and the frequency reading of the factor axis is intact.](figures/fig_flea_regimes.png){#fig-flea-regimes width="100%" fig-scap="Two regimes in one plot of the flea beetle data."}
+
+### Further data sets {#sec-further-applications}
+
+<!-- To be written: applications of pcp_spread_ties() to further integer-heavy data sets. The data sets are not yet chosen. Pattern to follow: one data set per feature of the method, each written as what the data are, why they tie, the call, and what the figure shows. -->
+
+*This section is to be written.*
+
+## Computational Benchmarking {#sec-benchmarking}
+
+<!-- To be written: the ParSetgnostics metrics adapted to individual-line displays (@sec-metrics), verification that within-band crossings are zero, and the sensitivity analysis over (sigma, delta_j, k). -->
+
+*This section is to be written.*
+
+## Status and Submission to CRAN {#sec-cran}
+
+Implementation proceeds in three phases, and the first is complete.
+
+*Phase 1* built the core algorithm as `pcp_spread_ties()`: the three processing modes (@sec-arg-mode), the separation parameter `sigma` on the open interval $(0, 1)$ (@sec-arg-sigma), the common spacing and count-dependent band height of Step 4, clamped bands, the per-axis `tidyselect` interface `vars` (@sec-arg-vars), the `center` and `center_reference` arguments (@sec-arg-center), and the two warnings (@sec-arg-diagnostics).
+`pcp_arrange_unified()` is built (@sec-unified), and so is the cue: `pcp_tie_boxes()` and `geom_pcp_tieboxes()` draw the boxes, their value labels, and their count labels (@sec-tieboxes).
+
+*Phase 2* adds what remains of the specification: the `spacing` argument of Step 4, the `resolution` argument and its diagnostic (@sec-arg-planned), unit tests in the package's `testthat` layout, and reference documentation.
+
+*Phase 3* documents the provisional defaults together with the sensitivity-analysis evidence of @sec-benchmarking, so that the future calibration study can refine rather than establish them.
+
+The extension is to be contributed to `ggpcp` and submitted to CRAN with the package, so that `pcp_spread_ties()` reaches users through the package they already install.
+What stands between the current code and that submission is the second phase, followed by a clean `R CMD check`.
+The module depends only on base R internally, so the submission adds nothing to the package's dependencies.

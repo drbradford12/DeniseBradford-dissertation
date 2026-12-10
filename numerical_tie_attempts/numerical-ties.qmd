@@ -1,0 +1,808 @@
+---
+title: "Breaking ties on numeric axes"
+subtitle: "Numerical tie-breaking with `pcp_spread_ties()` in ggpcp"
+author: "Denise Bradford"
+date: today
+format:
+  pdf:
+    toc: true
+    number-sections: false
+    colorlinks: true
+    fig-width: 7
+    fig-height: 4
+  html:
+    toc: true
+    toc-location: left
+    fig-width: 7
+    fig-height: 4
+    embed-resources: true
+execute:
+  message: false
+  warning: true
+knitr:
+  opts_chunk:
+    collapse: true
+    comment: "#>"
+    dpi: 96
+---
+
+```{r}
+#| label: prerequisites
+#| include: false
+has_ggally   <- requireNamespace("GGally", quietly = TRUE)
+has_penguins <- requireNamespace("palmerpenguins", quietly = TRUE)
+has_ggforce  <- requireNamespace("ggforce", quietly = TRUE)
+source(here::here("comprehensive_exam/numerical_tie_attempts/pcp_spread_ties.R"))
+if (has_ggforce) {
+  source(here::here("comprehensive_exam/numerical_tie_attempts/facet_zoom_side.R"))
+}
+```
+
+```{r}
+#| label: setup
+library(ggpcp)
+library(ggplot2)
+library(dplyr)
+```
+
+## Why ties on numeric axes are a problem
+
+The `iris` flowers were measured to the nearest millimeter.
+On petal width, 150 flowers take 22 distinct values, and 148 of them share
+their value with another flower. In a parallel coordinate plot, 150 lines pass
+through 22 points on that axis. A line enters a point, several lines leave it,
+and nothing in the plot says which one to follow.
+
+A parallel coordinate plot promises that an observation can be followed from
+axis to axis. At a tie the promise breaks: the tie is a fork in the road.
+
+`pcp_spread_ties()` repairs it. Every tied observation gets its own place on
+the axis, inside a band centered on the shared value. The band is never as
+tall as the grid on which the variable was measured, so it cannot reach the
+value next to it. A value shared by more observations gets a taller band.
+Inside a band the lines are ordered so that they do not cross.
+
+This vignette is for the analyst whose numeric variables are counts, scores,
+or measurements recorded on a grid, and who today chooses between overlapping
+lines and turning the variable into a factor.
+
+### Where the published pipeline stops
+
+`ggpcp` separates the data wrangling for a parallel coordinate plot from its
+rendering. Three steps prepare the data, `pcp_select()`, `pcp_scale()` and
+`pcp_arrange()`, and the last of these breaks ties on categorical axes:
+observations sharing the same level are spread out evenly and ordered by their
+values on the neighboring axes, so that every observation can be followed
+through the plot.
+
+Numeric axes get no such treatment, and they carry ties too. Measurements are
+recorded at a finite resolution, counts and scores take only a handful of
+values, and discretized variables are often kept numeric so that their order
+and spacing are preserved. Wherever several observations share a value, their
+line segments meet in a single point on the axis and fan out again on either
+side. These "bow-ties" hide how many observations the point stands for and
+which incoming segment continues as which outgoing one.
+
+Petal width is the worst case in `iris`, not the only one: all four
+measurements are recorded to the nearest 0.1 cm, so each axis has only 22 to
+43 distinct values for 150 flowers.
+
+```{r}
+#| label: fig-iris-before
+#| fig-cap: "iris with ties broken on the factor axis only: every numeric axis shows bow-ties where observations share a value."
+iris_pcp <- iris %>%
+  pcp_select(Sepal.Length:Species) %>%
+  pcp_scale() %>%
+  pcp_arrange("from-right")        # breaks ties on the factor axis
+
+iris_pcp %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.6) +
+  geom_pcp_boxes() +
+  geom_pcp_labels() +
+  theme_pcp()
+```
+
+## `pcp_spread_ties()`: a fourth data wrangling step
+
+The categorical step stops where the numeric axes begin. `pcp_spread_ties()`
+adds a step to the pipeline that picks up there. It is placed after
+`pcp_arrange()` and uses the same vocabulary for its `method` argument.
+
+```{r}
+#| label: fig-iris-after
+#| fig-cap: "The same data after `pcp_spread_ties(\"from-right\", sigma = 0.9)`: each tied value occupies a band centered on the value, taller where more flowers share it, and ordered by the axis to the right."
+iris_ties <- iris_pcp %>%
+  pcp_spread_ties("from-right", sigma = 0.9, min_gap = 0)
+
+iris_ties %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.6) +
+  geom_pcp_boxes() +
+  geom_pcp_labels() +
+  theme_pcp()
+```
+
+Every tied value now occupies a band on the axis, centered on the value, and
+a value shared by more flowers occupies a taller one. Within a band the
+observations are ordered by their position on the neighboring axis (to the
+right, for `"from-right"`), which untangles the segments between the two axes
+in the same way `pcp_arrange()` does for factor variables. Untied
+observations are not moved. (`min_gap = 0` acknowledges a warning that is
+discussed under [Diagnostics](#sec-diagnostics).)
+
+At this scale a band is thin: the tallest one on petal width, the 29 flowers
+at 0.2 cm, covers 3.75% of the axis. The zoomed panels under
+[Annotating the bands](#sec-annotating) show the bands at their own scale.
+
+### How the bands are built
+
+Jitter would also separate the lines, but at random, and by a width that means
+nothing in the data. The algorithm here, *resolution-anchored tie-breaking*,
+anchors the bands at the resolution of the data instead. `tie_spread()` is
+the same function under the name of the method. Each numeric axis is treated
+in six steps:
+
+1. **Resolution.** The resolution $\delta_j$ is the smallest difference
+   between two distinct (scaled) values on the axis. For `Sepal.Length`, for
+   example, $\delta_j$ corresponds to 0.1 cm. It is the budget of a tie. The
+   grid can also be declared (see [Declaring the resolution](#sec-resolution)).
+2. **Ties.** A value is tied when more than one observation takes it. Untied
+   observations are never moved.
+3. **Allocation.** A tied value $v$ is given the interval
+   $[\max(0, v - \delta_j/2),\ \min(1, v + \delta_j/2)]$, its *allocation*,
+   of height $S(v)$. Allocations of neighboring values touch but never
+   overlap. Every tied value on the axis gets the same allocation, whatever
+   its count: the allocation is a budget, not the band. At an end of the
+   axis it is cut off and half as tall.
+4. **Height and spacing.** One spacing serves the whole axis,
+   $d_j = \sigma\delta_j / (k_j^{\max} - 1)$, where $k_j^{\max}$ is the
+   largest number of observations that share a value on the axis. The band
+   of a value shared by $k$ observations has the height
+   $h(v) = \min\{(k - 1)\,d_j,\ \sigma S(v)\}$ and is centered in its
+   allocation. The most frequent value fills the share `sigma` of its
+   allocation, and every other band is shorter in the ratio of $k - 1$. The
+   second term is a ceiling: `sigma` is less than 1, so a band never fills
+   its allocation and two bands never touch.
+5. **Order.** Within a band the observations are ordered by their (already
+   adjusted) position on the reference axis, the neighbour that was processed
+   before. The order of the rows breaks ties in that position.
+6. **Positions.** The observations are placed at equal distances across the
+   band, the first and the last on its edges.
+
+The axes are processed in a single sweep. For `"from-right"` the rightmost
+axis is processed first and every other axis references the axis to its right;
+`"from-left"` mirrors this. `"from-both"` starts at a `center` axis and moves
+outward, with each axis referencing its neighbour closer to the center. The
+first axis of the sweep has no reference axis; its ties are spread in the order
+of the rows of the data, or in the order of a nominated neighbour
+(`center_reference`).
+
+The quantities of these steps are stored with the result, one row for each
+spread axis, in the attribute `"pcp_axes"`: the resolution in the units of
+the data (`resolution`) and on the scaled axis (`delta`), the number of
+distinct values and of tied values, the largest multiplicity (`k_max`), the
+common spacing (`spacing`), and the smallest gap that the layout leaves
+between the bands of adjacent values (`gap`).
+
+```{r}
+#| label: axes
+attr(iris_ties, "pcp_axes")
+```
+
+### What the method guarantees, and what it costs
+
+Three properties follow from the construction.
+
+- **Values keep their order and their distances.** The observations of two
+  different values never interleave, and no observation moves by as much as
+  half the resolution. Away from the ends of the axis a band is centered on
+  its value, so the distances between bands are the distances between the
+  values.
+- **Lines do not cross inside a band** on their way in from the reference
+  axis.
+- **Height orders frequency.** On one axis a taller band holds more
+  observations. Each axis has its own spacing, so the heights of bands on
+  different axes are not comparable.
+
+The method has a cost. The most crowded value sets the spacing for every tie
+on its axis. On petal width the 29 flowers at 0.2 cm set it: their band fills
+90% of its allocation, and a pair of flowers is drawn 1/28 as tall. On an axis
+with one very large tie, the small ties are drawn close together. The
+`spacing` argument trades this the other way (see
+[The common spacing](#sec-spacing)).
+
+```{r}
+#| label: fig-from-both
+#| fig-cap: "`from-both`, starting at `Petal.Length` and seeding its within-band order from `Petal.Width`."
+iris_pcp %>%
+  pcp_spread_ties("from-both", center = "Petal.Length",
+                  center_reference = "Petal.Width", min_gap = 0) %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.6) +
+  geom_pcp_boxes() +
+  geom_pcp_labels() +
+  theme_pcp()
+```
+
+### One call for both variable types
+
+Most data have ties of both kinds. `pcp_arrange_unified()` runs
+`pcp_arrange()` and `pcp_spread_ties()` in one go
+and is a drop-in replacement for `pcp_arrange()`:
+
+```{r}
+#| label: unified
+#| eval: false
+iris %>%
+  pcp_select(Sepal.Length:Species) %>%
+  pcp_scale() %>%
+  pcp_arrange_unified("from-right", sigma = 0.9)
+```
+
+## Annotating the bands {#sec-annotating}
+
+Spreading moves observations off their values, and the reader should be told
+so. A box on the band is the cue: positions inside it are spread for
+legibility, not because the values differ.
+
+The geometry of every band is stored in the attribute `"pcp_ties"` of the
+result: the tied value on the axis and in the units of the data (`value`,
+`level`), the number of observations that share it (`n`), its allocation
+(`ymin`, `ymax`), the region in which its observations are placed
+(`inner_min`, `inner_max`), the distance between them (`spacing`), whether
+the band is cut off at its ceiling (`capped`), and whether its observations
+are too close to tell apart (`congested`). `pcp_tie_boxes()` turns it into a
+data frame of rectangles and `geom_pcp_tieboxes()` draws them, mirroring
+`geom_pcp_boxes()` and `geom_pcp_labels()` for factor axes. A rectangle covers
+the region in which the observations are placed, so boxes at neighboring
+values stay apart and a taller box holds more observations;
+`extent = "allocation"` draws the full allocation instead. `min_n` suppresses
+the boxes of small ties. A figure that raises it should say so: the absence
+of a box then does not show the absence of a tie.
+
+The cue has three elements, and each is its own option. The box says where
+the tie is and how far the spread extends. The value label gives the tied
+value in the units of the data (`labels = TRUE`). The count label, `n = k`,
+states how many observations share the value; it is drawn with the value
+labels beside every box that holds at least `count_min_n` observations (three
+by default), and `counts = FALSE` leaves it out. The height of a box ranks the
+tied values of its axis by frequency. The count label is what states the
+count.
+
+The boxes are added *before* `geom_pcp()`, so that they sit behind the lines.
+The labels are added in a second call *after* it, with `box = FALSE`, so that
+they sit in front.
+
+```{r}
+#| label: fig-boxes
+#| fig-cap: "Tie bands with at least ten observations: boxes behind the lines, value and count labels in front."
+head(attr(iris_ties, "pcp_ties"))
+
+boxes <- pcp_tie_boxes(iris_ties, boxwidth = 0.2, min_n = 10)
+
+iris_ties %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_tieboxes(boxes) +                               # boxes behind the lines
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.6) +
+  geom_pcp_tieboxes(boxes, box = FALSE, labels = TRUE) +   # labels in front
+  geom_pcp_boxes() +
+  geom_pcp_labels() +
+  theme_pcp()
+```
+
+### Zooming in on a band
+
+At full scale a band is thin, and what the boxes have to say cannot be read:
+how close two boxes come, and how full a box is. `ggforce::facet_zoom()`
+magnifies a range of the axes beside the full plot. It has no argument for
+the side: it draws the magnified panel on the left. `facet_zoom_side()` takes
+the same arguments and puts the full plot on the left and the magnified panel
+on the right; `side = "left"` gives the layout of `ggforce`. It is kept in a
+file of its own, `facet_zoom_side.R`, because it needs `ggforce`, which
+`ggpcp` does not import.
+
+The zoom below is set on petal widths 1.0 to 1.5 cm, where every value on the
+0.1 cm grid is tied. The box of 1.3 cm holds 13 flowers and the box of 1.1 cm
+three: the first is six times as tall.
+
+```{r}
+#| label: fig-zoom
+#| eval: !expr has_ggforce
+#| fig-height: 4.5
+#| fig-cap: "The full plot on the left and the magnified panel on the right (`facet_zoom_side()`): the boxes at petal widths 1.0 to 1.5 cm, with their value and count labels in front of the lines."
+all_boxes <- pcp_tie_boxes(iris_ties, boxwidth = 0.2)
+
+mid_boxes <- all_boxes %>% 
+  filter(pcp_x == "Petal.Width", level >= 1.0, level <= 1.5)
+window    <- range(mid_boxes$ymin, mid_boxes$ymax) + c(-0.02, 0.02)
+
+iris_ties %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_tieboxes(all_boxes) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.6) +
+  # the labels of the zoomed boxes, in front of the lines
+  geom_pcp_tieboxes(mid_boxes, box = FALSE, labels = TRUE) +
+  theme_pcp() +
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 30, hjust = 1),
+        plot.margin = margin(5.5, 5.5, 5.5, 20)) +
+  facet_zoom_side(ylim = window, zoom.size = 1.5)
+```
+
+## The separation parameter `sigma`
+
+Two bands that touched would read as one. `sigma` is the largest share of its
+allocation that a band may fill. It is greater than 0 and less than 1, and
+`sigma = 1` is an error: at least $(1 - \sigma)$ of every allocation stays
+empty, so the bands of adjacent values never touch.
+
+The parameter trades two things. At `sigma = 0.5` at least half of each
+allocation is gap: neighboring bands stand well apart, and the largest band
+is packed into half the resolution, which tightens the spacing of the whole
+axis. At `sigma = 0.9` the largest band has nearly the whole resolution to
+itself, and the gap to its neighbours can be as small as a tenth of it. The
+default, 0.9, is provisional.
+
+```{r}
+#| label: fig-sigma
+#| fig-height: 3.5
+#| fig-cap: "The window of the zoom above at two values of `sigma`. On petal width the gap between neighboring boxes is at least 0.021 of the axis at 0.5 and 0.004 at 0.9. The allocations, and so the positions of the bands, are the same in both panels."
+#| fig-subcap:
+#|   - "sigma = 0.5"
+#|   - "sigma = 0.9"
+#| layout-ncol: 2
+for (s in c(0.5, 0.9)) {
+  spread <- iris_pcp %>%
+    pcp_spread_ties("from-right", sigma = s, min_gap = 0, min_spacing = 0)
+  p <- spread %>%
+    ggplot(aes_pcp()) +
+    geom_pcp_tieboxes(pcp_tie_boxes(spread, boxwidth = 0.2)) +
+    geom_pcp_axes() +
+    geom_pcp(aes(colour = Species), alpha = 0.6) +
+    theme_pcp() +
+    theme(legend.position = "none",
+          axis.text.x = element_text(angle = 30, hjust = 1)) +
+    coord_cartesian(ylim = window)
+  print(p)
+}
+```
+
+A smaller `sigma` tightens the spacing of every axis, and the function says
+so. At 0.5 the common spacing is below `min_spacing` on three of the four
+axes:
+
+```{r}
+#| label: sigma-warning
+res <- iris_pcp %>% pcp_spread_ties("from-right", sigma = 0.5, min_gap = 0)
+```
+
+## The common spacing {#sec-spacing}
+
+By default the most frequent value of an axis sets the spacing, so that its
+band fills the share `sigma` of its allocation and every other band is
+shorter. `spacing` sets the common spacing $d_j$ directly, as a fraction of
+the axis. A value larger than the default separates the small ties further.
+The large ties pay for it: a band stops at its ceiling, $\sigma S(v)$, and
+the bands held there are equally tall whatever they hold. Their heights no
+longer distinguish them, and the count label carries their frequency.
+
+```{r}
+#| label: spacing
+wide <- iris_pcp %>%
+  pcp_spread_ties("from-right", spacing = 0.004, min_gap = 0)
+
+attr(wide, "pcp_ties") %>%
+  group_by(axis = pcp_x) %>%
+  summarise(bands = n(), at_ceiling = sum(capped),
+            smallest_at_ceiling = min(n[capped]))
+```
+
+At 0.004 a pair of flowers is about three times as tall as under the default
+on three of the axes. On petal length every value shared by five or more
+flowers is at the ceiling, 10 of the 33 bands.
+
+```{r}
+#| label: fig-spacing
+#| fig-height: 3.5
+#| fig-cap: "The same window at `spacing = 0.004`. On petal width the boxes of 1.3 cm and 1.5 cm are at the ceiling and equally tall, although one holds 13 flowers and the other 12; the count labels tell them apart."
+wide_boxes <- pcp_tie_boxes(wide, boxwidth = 0.2)
+
+wide %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_tieboxes(wide_boxes) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.6) +
+  geom_pcp_tieboxes(filter(wide_boxes, pcp_x == "Petal.Width"),
+                    box = FALSE, labels = TRUE) +
+  theme_pcp() +
+  theme(legend.position = "none") +
+  coord_cartesian(ylim = window)
+```
+
+`spacing = Inf` holds every band at its ceiling: away from the ends of the
+axis, all bands on an axis are then equally tall. `spacing` is a fraction of
+the axis; `pcp_px()` turns a number of pixels into one (see
+[Beyond the default](#sec-beyond)).
+
+## Declaring the resolution {#sec-resolution}
+
+The resolution is the grid on which the variable is recorded, and the smallest
+step between two values is the estimate of that grid. The estimate is right
+whenever the recorded values fill their grid. It is not robust. One stray
+value, recorded more finely than the rest, makes the smallest step small, and
+every band on the axis shrinks with it.
+
+```{r}
+#| label: stray
+iris_stray <- iris
+iris_stray$Sepal.Width[1] <- 3.51      # recorded to 0.01 cm, not 0.1 cm
+
+stray_pcp <- iris_stray %>%
+  pcp_select(Sepal.Length:Species) %>%
+  pcp_scale() %>%
+  pcp_arrange("from-right")
+
+shrunk <- stray_pcp %>%
+  pcp_spread_ties("from-right", min_gap = 0)
+```
+
+Two warnings follow. The resolution of sepal width has dropped from 0.1 cm to
+0.01 cm, and the common spacing with it, to a tenth, which is below
+`min_spacing`. The second warning names the pair of values responsible.
+
+`resolution` declares the grid, in the units of the data. The values are
+rounded to it before ties are found: the stray value counts as 3.5 and its
+line is drawn in the band of 3.5. A message names the values that were
+rounded.
+
+```{r}
+#| label: rounding
+#| message: true
+rounded <- stray_pcp %>%
+  pcp_spread_ties("from-right", resolution = c(Sepal.Width = 0.1), min_gap = 0)
+
+bind_rows(stray   = attr(shrunk, "pcp_axes"),
+          rounded = attr(rounded, "pcp_axes"), .id = "data") %>%
+  filter(pcp_x == "Sepal.Width") %>%
+  select(data, resolution, delta, values, k_max, spacing)
+```
+
+A named vector declares the grid of some axes; a single number declares one
+grid for all of them. Any step is a grid, not only a power of ten: 0.1 cm,
+25 g, 7.5 degrees. On clean data a declared grid changes nothing, because the
+values are on it already, and nothing is reported. A step coarser than that
+of the data bins the values: every observation is then drawn at its grid
+value, and the message says how many values were moved.
+
+## Spreading only some axes
+
+Not every axis needs spreading. A near-continuous variable has no ties to
+break, and a variable with a handful of levels is better served as a factor
+(see the flea example below). The `vars` argument restricts the spreading to a
+selection of axes. It takes a tidyselect specification, as `pcp_select()`
+does: bare names, positions, selector functions such as `starts_with()`, or a
+character vector. Axes that are not selected -- and factor axes in general --
+are left untouched.
+
+```{r}
+#| label: fig-vars
+#| fig-cap: "Only the two width axes are spread (`vars = ends_with(\"Width\")`)."
+iris_pcp %>%
+  pcp_spread_ties("from-right", vars = ends_with("Width")) %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.6) +
+  theme_pcp()
+```
+
+## Diagnostics {#sec-diagnostics}
+
+The method has limits, and the function reports them rather than drawing a
+plot that will be misread. The thresholds are fractions of the axis, and both
+are provisional. `pcp_spread_ties()` warns:
+
+* when the smallest gap that the layout leaves between the bands of adjacent
+  values is below `min_gap` (0.005 by default). Adjacent bands may then
+  visually merge. The gap never closes: between two values one step apart
+  whose bands both fill their share it comes down to its floor,
+  $(1 - \sigma)\delta_j$;
+* when the common spacing is below `min_spacing` (0.001 by default).
+  Individual observations then overplot, and the values in these bands will
+  be hard to distinguish visually. One spacing serves the whole axis, so a
+  whole axis reaches this regime at once. The warning names the axis and the
+  value that sets the spacing, the bands are flagged `congested`, and the
+  count label states what the spread no longer shows;
+* when the smallest step between values on an axis is far below the typical
+  step. A stray value is then shrinking every band on the axis, and
+  `resolution` rounds it away (see
+  [Declaring the resolution](#sec-resolution)).
+
+Two messages report on the data: the values that a declared `resolution` has
+rounded to the grid, and the axes that have no ties to spread, which are left
+unchanged.
+
+For `iris` the first warning fires on two axes:
+
+```{r}
+#| label: warnings
+res <- iris_pcp %>% pcp_spread_ties("from-right")
+```
+
+On petal length 1.4 cm and 1.5 cm are each shared by 13 flowers. Both bands
+fill their share, and the gap between them is the floor, 0.0017 of the axis.
+On sepal length 5.0 cm and 5.1 cm are shared by 10 and 9 flowers. At
+`sigma = 0.9` the floor is below `min_gap` on any axis whose range spans more
+than twenty grid steps, so the many-valued variables the method is built for
+can trigger the warning at the provisional defaults. `min_gap = 0`
+acknowledges it, as in the examples above.
+
+A warning is seen once, at the console, by the person who made the figure.
+The boxes carry the same two conditions to the person who reads it: boxes
+that nearly touch, and boxes whose lines cannot be told apart. A warning
+silenced with `min_gap = 0` or `min_spacing = 0` is silenced for the analyst
+only. The zoom below shows what the reader sees on petal length.
+
+```{r}
+#| label: fig-near
+#| eval: !expr has_ggforce
+#| fig-height: 4.5
+#| fig-cap: "The reader's side of the gap warning: petal lengths 1.3 to 1.6 cm. The boxes of 1.4 cm and 1.5 cm, 13 flowers each, fill their share and nearly touch."
+near_boxes  <- filter(all_boxes, pcp_x == "Petal.Length", level >= 1.3, level <= 1.6)
+near_window <- range(near_boxes$ymin, near_boxes$ymax) + c(-0.005, 0.005)
+
+iris_ties %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_tieboxes(all_boxes) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.6) +
+  geom_pcp_tieboxes(near_boxes, box = FALSE, labels = TRUE) +
+  theme_pcp() +
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 30, hjust = 1),
+        plot.margin = margin(5.5, 5.5, 5.5, 20)) +
+  facet_zoom_side(ylim = near_window, zoom.size = 1.5)
+```
+
+## Numeric ties versus converting to a factor
+
+Converting a numeric variable to a factor is the obvious way to break its
+ties, and `pcp_arrange()` already supports it. Sometimes it is the right way.
+
+The package README treats the `aede2` variable of the `flea` data (a front
+angle recorded in steps of 7.5 degrees) by turning it into a factor. The
+variable takes nine evenly spaced values, so little is lost: the levels keep
+their order, and the box heights show how many beetles share each angle. For a
+variable with a handful of levels, the factor remains the treatment to use.
+
+The other measurements are a different case. `tars1` takes 46 distinct values
+for 74 beetles. As a factor it becomes a ladder of 46 thin boxes, and the
+metric scale is gone: the beetle at 242, 19 units above its nearest neighbour,
+sits one rung above it like every other beetle. `pcp_spread_ties()` keeps such
+a variable numeric, so the distances between values stay on the axis while the
+bands make the ties traceable.
+
+The two treatments combine in one plot. Below, `aede2` is converted to a
+factor, and `pcp_arrange_unified()` arranges it and spreads the ties on the
+remaining numeric axes in the same call. `head`, with 13 values, sits at the
+boundary, where either treatment is defensible; it is kept numeric here.
+
+```{r}
+#| label: fig-flea
+#| eval: !expr has_ggally
+#| fig-cap: "flea: `aede2` as a factor, the other five measurements kept numeric with their ties spread; values shared by four or more beetles are boxed and labelled, and `species` appears on both ends."
+data(flea, package = "GGally")
+
+flea_ties <- flea %>%
+  mutate(aede2 = factor(aede2)) %>%    # few levels: break its ties as a factor
+  pcp_select(species, 2:7, species) %>%
+  pcp_scale() %>%
+  pcp_arrange_unified("from-right", min_gap = 0)
+
+flea_boxes <- pcp_tie_boxes(flea_ties, boxwidth = 0.15, min_n = 4)
+
+flea_ties %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_tieboxes(flea_boxes) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = species), alpha = 0.7) +
+  geom_pcp_tieboxes(flea_boxes, box = FALSE, labels = TRUE) +
+  geom_pcp_boxes(boxwidth = 0.15) +
+  geom_pcp_labels() +
+  theme_pcp()
+```
+
+## Penguins {#sec-penguins}
+
+The penguins show where the method ends. Integer-valued measurements such as
+flipper length and body mass create frequent ties in the `palmerpenguins`
+data. The unified call treats the factor axes and the numeric axes together.
+Body mass is recorded in steps of 25 g over a range of 3600 g, so the
+resolution is 0.007 of the axis, and nine values are shared by eight or more
+birds. The 12 birds at 3800 g set the spacing, 0.00057 of the axis, which is
+below `min_spacing`. The other three measurements are in the same regime, and
+the function says so:
+
+```{r}
+#| label: penguins
+#| eval: !expr has_penguins
+data(penguins, package = "palmerpenguins")
+
+peng_ties <- penguins %>%
+  na.omit() %>%
+  pcp_select(bill_length_mm:body_mass_g, island, species) %>%
+  pcp_scale() %>%
+  pcp_arrange_unified("from-right", sigma = 0.9)
+```
+
+In this regime the spread no longer separates the observations, and the count
+label carries the information. The plot shows boxes for the bands of at least
+eight birds, and labels for those of at least twelve. The absence of a box
+here does not show the absence of a tie.
+
+```{r}
+#| label: fig-penguins
+#| eval: !expr has_penguins
+#| fig-height: 4.5
+#| fig-cap: "penguins: factor and numeric ties treated in one call. Boxes are shown for bands of at least eight birds, and value and count labels for bands of at least twelve."
+peng_boxes <- pcp_tie_boxes(peng_ties, boxwidth = 0.15, min_n = 8)
+
+peng_ties %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_tieboxes(peng_boxes) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = species), alpha = 0.5) +
+  geom_pcp_tieboxes(filter(peng_boxes, n >= 12), box = FALSE, labels = TRUE) +
+  geom_pcp_boxes() +
+  geom_pcp_labels() +
+  scale_colour_manual(values = c("#E69F00", "#CC79A7", "#009E73")) +
+  theme_pcp() +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+## Beyond the default {#sec-beyond}
+
+Three options go beyond the construction described above. None is on in a
+plain call.
+
+### Pixels
+
+`spacing`, `min_gap` and `min_spacing` are fractions of the axis. What the
+reader sees is pixels. `pcp_px(n)` is the length of `n` pixels on the axis for
+a stated figure: its `height` in inches and its `dpi`, as for `ggsave()`.
+
+```{r}
+#| label: pixels
+px <- pcp_px(1, height = 4, dpi = 96)      # the figures of this vignette
+px
+
+attr(iris_ties, "pcp_axes") %>%
+  transmute(axis = pcp_x, resolution_px = delta / px, spacing_px = spacing / px)
+```
+
+Under the default the observations of a tie are less than a pixel apart on
+every axis of these figures. `spacing = pcp_px(1)` draws them one pixel
+apart, and `min_gap = pcp_px(1)` counts the gap in pixels. A `ggplot2` line of
+the default width is about 1.4 pixels wide at 96 dpi, so at one pixel the
+lines of a tie touch and the band reads as a ribbon as tall as its count, up
+to the ceiling.
+
+Without a plot to measure, the axis is taken to span 80% of the figure
+height. That holds within a few percent for a plain `ggpcp` plot; a title or
+rotated axis labels shorten the axis. `pcp_px(plot = )` measures the axis for
+a given plot. The plot of the data before spreading has the layout of the
+final plot, so it will do.
+
+### Pushed bands
+
+At a spacing in pixels a large tie soon needs more than its allocation. By
+default its band stops at the ceiling. `crowding = "push"` lets it keep its
+height instead. A band that does not fit between its neighbours starts just
+above the value below it and pushes the values above it in turn, so the shift
+adds up along the axis and ends where there is room again. A layout in which
+no band is taller than its ceiling is left as it is.
+
+```{r}
+#| label: push
+pushed <- iris_pcp %>%
+  pcp_spread_ties("from-right", spacing = px, crowding = "push",
+                  min_gap = 0, min_spacing = 0)
+
+attr(pushed, "pcp_ties") %>%
+  group_by(axis = pcp_x) %>%
+  summarise(bands = n(), pushed = sum(pushed),
+            max_shift_px = max(abs(band_shift)) / px)
+```
+
+Every band is now as tall as its count: one pixel for each observation after
+the first. That is paid for in position. Of the 97 bands, 18 are pushed, by
+16 pixels at most. A pushed band is not on its value, untied values in its
+way are moved as well, and of the first guarantee only the order of the
+values is left. The value label is then what names the value.
+
+The zoom is set on petal widths 0.1 to 0.4 cm. The box of 0.2 cm holds 29
+flowers and is 28 pixels tall where one step is 12.8 pixels. It starts above
+the box of 0.1 cm, 6.2 pixels off its place, and pushes the boxes of 0.3 cm
+and 0.4 cm, by 12.8 and 7.3 pixels.
+
+```{r}
+#| label: fig-push
+#| eval: !expr has_ggforce
+#| fig-height: 4.5
+#| fig-cap: "`crowding = \"push\"` at one pixel per observation: the pushed boxes at petal widths 0.1 to 0.4 cm. The value labels name the values; the boxes of 0.2, 0.3 and 0.4 cm are no longer on them."
+push_boxes <- pcp_tie_boxes(pushed, boxwidth = 0.2)
+low_boxes  <- filter(push_boxes, pcp_x == "Petal.Width", level <= 0.4)
+low_window <- range(low_boxes$ymin, low_boxes$ymax) + c(-0.01, 0.01)
+
+pushed %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_tieboxes(push_boxes) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.6) +
+  geom_pcp_tieboxes(low_boxes, box = FALSE, labels = TRUE) +
+  theme_pcp() +
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 30, hjust = 1),
+        plot.margin = margin(5.5, 5.5, 5.5, 20)) +
+  facet_zoom_side(ylim = low_window, zoom.size = 1.5)
+```
+
+### Marked boxes
+
+A band whose observations are closer than `min_spacing` is flagged
+`congested`. The warning tells the analyst. `mark_congested = TRUE` tells the
+reader: `geom_pcp_tieboxes()` draws the box of such a band darker, with an
+outline, and with its count beside it whatever `counts` and `count_min_n`
+say. Where a whole axis is marked the counts are thinned, so that the larger
+ties keep their labels (`count_sep`). The mark has no legend, so the caption
+should say what it means.
+
+The penguins in a figure 3 inches tall, pushed at one pixel per observation,
+are the example. Three of the four measurement axes cannot hold their bands.
+They are *full*: their bands are stacked from end to end, as `pcp_arrange()`
+stacks the levels of a factor, and their lines are less than a pixel apart.
+
+```{r}
+#| label: fig-penguins-small
+#| eval: !expr has_penguins
+#| fig-height: 3
+#| fig-cap: "penguins in a figure 3 inches tall, pushed at one pixel per observation. Dark outlined boxes mark the bands whose lines are less than a pixel apart: the values in them cannot be told apart by eye. n is the number of birds in a band."
+px3 <- pcp_px(1, height = 3, dpi = 96)
+
+peng_small <- penguins %>%
+  na.omit() %>%
+  pcp_select(bill_length_mm:body_mass_g, island, species) %>%
+  pcp_scale() %>%
+  pcp_arrange_unified("from-right", spacing = px3, crowding = "push",
+                      min_gap = 0, min_spacing = px3)
+
+small_boxes <- pcp_tie_boxes(peng_small, boxwidth = 0.15)
+count(small_boxes, pcp_x, congested)
+
+peng_small %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_tieboxes(small_boxes, mark_congested = TRUE) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = species), alpha = 0.5) +
+  geom_pcp_boxes() +
+  geom_pcp_labels() +
+  scale_colour_manual(values = c("#E69F00", "#CC79A7", "#009E73")) +
+  theme_pcp() +
+  theme(legend.position = "none")
+```
+
+## In short
+
+- **A handful of levels:** convert the variable to a factor and let
+  `pcp_arrange()` break its ties.
+- **Many values with scattered ties:** keep the variable numeric and use
+  `pcp_spread_ties()`.
+- **No ties:** do nothing.
+
+`pcp_arrange_unified()` and `vars` let one plot hold all three.
+

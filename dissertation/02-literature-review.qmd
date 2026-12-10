@@ -7,7 +7,7 @@ The purpose of this chapter is to show, tradition by tradition, what each of the
 
 Parallel coordinate plots represent each observation as a polyline across a set of parallel axes.
 When several observations share a value on an axis, their polylines pass through the same point, and two kinds of information are lost at once: the identity of each observation through the shared point, and the number of observations that share it.
-It is organized to follow the structure of the research proposal, so that each thread reviewed here feeds a specific component of the method (Chapter 3), the computational evaluation and viewer study (Chapter 4), or the perceptual work left for the future (Chapter 5).
+It is organized so that each thread reviewed here feeds a specific component of the method (Chapter 3), the implementation, applications, and computational benchmarking (Chapter 4), or the human-subjects study that is set up, and not run, in Chapter 5.
 
 ## Introduction and Chapter Overview {#sec-overview}
 
@@ -97,7 +97,7 @@ The beeswarm layout, implemented for the grammar of graphics in `ggbeeswarm` [@c
 The beanplot of Kampstra [-@kampstra2008] combines a density outline with a one-dimensional rug of the individual observations.
 In two dimensions, the phyllotaxis construction analysed by Vogel [-@vogel1979] — successive points at the golden angle along a spiral whose radius grows as the square root of the point index — gives a packing of coincident points that is uniform in area and is used for the same purpose in scatterplots.
 Gatherplots [@park2023gatherplot] make the packing explicit for scatterplots: marks that share a position are gathered into a non-overlapping group, and in a crowdsourced study viewers judged distributions more accurately from gathered marks than from jittered ones.
-Their authors add a point about jitter that bears on the viewer study of Chapter 4: the displacement is uncertainty the plot introduces and does not communicate.
+Their authors add a point about jitter that bears on the study set up in Chapter 5: the displacement is uncertainty the plot introduces and does not communicate.
 
 These methods share the property the present work requires, namely that every observation becomes individually visible, and they are the correct point of departure for spreading ties on a numeric axis.
 Three features of the setting they were designed for do not carry over, and identifying them is what distinguishes the parallel-coordinates problem from the single-axis one.
@@ -133,8 +133,8 @@ A many-valued numeric axis requires three things that construction does not supp
 First, there is no empty space to borrow and the scale cannot be distorted, so the allocation must be anchored to the axis resolution $\delta_j$ and be identical at every value.
 Second, a proportional average of two neighbors carries no guarantee: lines may still cross beside the axis, and observations with equal averages still coincide.
 A rank-matching against one already-processed neighbor, with even spacing, gives every observation a distinct position and removes within-band crossings entirely (@sec-ordering).
-Third, a band of fixed height cannot carry frequency, so frequency needs a device of its own.
-The point-separation goal, the neighbor-informed order, and the box are borrowed; the resolution anchoring, the two guarantees of Chapter 3, and the count label are what the many-valued numeric axis adds.
+Third, a band confined to the resolution can show frequency only up to a ceiling, so the count needs a device of its own.
+The point-separation goal, the neighbor-informed order, and the box are borrowed; the resolution anchoring, the guarantees of Chapter 3, and the count label are what the many-valued numeric axis adds.
 
 ## Categorical Extensions of Parallel Axes {#sec-categorical}
 
@@ -218,7 +218,7 @@ mtcars %>%
   geom_pcp(aes(color = cyl))
 ```
 
-The treatment of categorical ties is the part of this design that the dissertation extends, and it is worth stating precisely (proposal Section 2).
+The treatment of categorical ties is the part of this design that the dissertation extends, and it is worth stating precisely.
 Each level $i$ of a categorical variable is allocated a vertical extent $S_i$ proportional to its marginal frequency, from which margins $S_i^{-}$ and $S_i^{+}$ are reserved below and above to separate adjacent levels; the `space` argument controls the total proportion of the axis given to margins.
 The $n_i$ observations in the level are placed at uniform spacing
 
@@ -251,7 +251,7 @@ First, `pcp_arrange()` acts on variables handled as categorical levels; a variab
 Second, to spread ties on a numeric variable in the current package, a user coerces it to a factor.
 For a variable with a handful of integer levels, that is the right treatment: the levels are few and usually equally spaced, and frequency-proportional boxes give the histogram reading a viewer expects from such a variable.
 For a variable with many distinct values and scattered ties, coercion replaces the metric scale with dozens of equally spaced levels, so axis position no longer reflects magnitude or the gaps between values, and the boxes become slivers.
-The proposed extension keeps the variable numeric: individual lines stay intact, each tied value is marked by a band of fixed height $\delta_j$ at its true position, and the number of observations at the value is carried by a label rather than by the band's height.
+The proposed extension keeps the variable numeric: individual lines stay intact, each tied value is marked by a band at its true position that grows with its count and is never taller than the resolution $\delta_j$, and the number of observations at the value is stated by a label.
 Chapter 3 states where each treatment applies (@sec-regimes).
 The spacing formula (@eq-categorical-spacing) is retained unchanged; only the determination of $S$, $S^{\pm}$, and $n$ differs, and the correspondence is tabulated in Chapter 3.
 
@@ -267,7 +267,7 @@ The spacing formula (@eq-categorical-spacing) is retained unchanged; only the de
 | Common angle plot [@hofmann2013] | Constant-angle ribbon | Ribbon width | No | No | Not applicable |
 | Hammock plot [@schonlau2003; @schonlau2024] | Parallelogram | Parallelogram width | By highlighting | Yes | Width encodes count |
 | GPCP, `ggpcp` [@vanderplas2023] | Line, boxes on categorical axes | Box height (categorical axes only) | Yes | Yes | Coincide |
-| GPCP with `tie_spread` (this dissertation) | Line, resolution bands on numeric axes | Dot density within a band of fixed height $\sigma \delta_j$ | Yes | Yes | Spread within band, sorted |
+| GPCP with `tie_spread` (this dissertation) | Line, resolution bands on numeric axes | Band height, up to a ceiling of $\sigma \delta_j$, and a count label | Yes | Yes | Spread within band, sorted |
 
 : Design space of parallel-axis displays for categorical and mixed data. The last row is the proposed method and is included to locate it, not to review it. {#tbl-designspace}
 
@@ -289,7 +289,7 @@ The precedent constrains the present work: `tie_spread` belongs in the `pcp_arra
 A different precedent is set by `ggbeeswarm` [@clarke2023], which implements point spreading as a position adjustment (`position_quasirandom()`), the grammar's designated slot for legibility-driven displacement.
 The two placements are not equivalent.
 A position adjustment operates on the rendered layer and has no access to neighboring axes, whereas the cross-axis ordering the multi-axis setting requires (@sec-multiaxis) must be computed with access to the already-adjusted positions on the reference axis.
-This is why the proposal locates spreading in the data pipeline and reserves the geom layer for the visual cue.
+This is why the method locates spreading in the data pipeline and reserves the geom layer for the visual cue.
 
 Extensions of `ggplot2` to specialized displays supply the pattern the implementation follows: `ggparallel` for Parallel Sets, hammock, and common angle plots [@hofmann2016], `ggmosaic` for mosaic plots [@jeppson2021], and `ggalluvial` for alluvial diagrams [@brunson2020].
 Each introduces a small number of stats, geoms, or preparation functions and otherwise inherits scales, facets, themes, and interactive conversion through packages such as `plotly`.
@@ -310,7 +310,7 @@ Preattentive detection is available for a small set of features and for a single
 It is a serial, attention-demanding task in which each local step is aided by continuation but the whole is not parallel.
 Two implications follow.
 Reducing the number of crossings at each step is worth doing, because it lowers the cost of each step of the trace; but claims about traceability are claims about a serial task and must be evaluated as such.
-Whether traceability survives tie-breaking in practice is an empirical question, which the dissertation assigns to the viewer study of Chapter 4 rather than to the perceptual argument.
+Whether traceability survives tie-breaking in practice is an empirical question, which the dissertation assigns to the human-subjects study set up in Chapter 5 rather than to the perceptual argument.
 
 Evidence on the tracing task itself is recent.
 Garner, Burton, and Fernstad [-@garner2024aspect] measured value tracing and correlation estimation in static parallel coordinate plots and found that accuracy on both depends on the aspect ratio of the display, the ratio of the distance between axes to their length.
@@ -331,26 +331,26 @@ Two results from the perceptual literature bound how much displacement is admiss
 The lower bound comes from the requirement that adjacent bands remain distinguishable.
 Bands at neighboring values $v$ and $v + \delta_j$ must be separated by a gap that lies above the just-noticeable difference for a gap at the rendered size; otherwise the proximity cue that groups observations within a band is overridden by the cue that groups the two bands together.
 Weber's law, in the form documented for graphical perception by Cleveland and McGill [-@cleveland1984], implies that the required gap is a fraction of the extent being compared rather than a fixed number of pixels.
-This is why the proposal expresses the gap as a fraction $(1 - \sigma)$ of the band allocation and converts it to physical units at reference figure sizes.
+This is why the method expresses the gap as a fraction $(1 - \sigma)$ of the band allocation and converts it to physical units at reference figure sizes.
 
 The upper bound comes from the sine illusion.
 Day and Stecher [-@day1991] showed that vertical segments of equal length arrayed along a curve are perceived as differing in length, those at extrema appearing longer; VanderPlas and Hofmann [-@vanderplas2015] analysed the illusion in statistical graphics and showed that it distorts the reading of vertical extent wherever lines fan out at an angle.
 The illusion belongs to the same Müller-Lyer family as the line-width illusion of Hofmann and Vendettuoli [-@hofmann2013], and the concern predates any tie-breaking method.
 Its relevance here is that a band occupying too large a fraction of $\delta_j$ risks having its within-band displacement misperceived as genuine variation, most severely where lines fan steeply out of a heavily tied value.
 This is the perceptual reason for keeping the separation parameter $\sigma$ strictly below one.
-Whether the illusion affects continuous, traceable lines to a degree that matters is open; the argument establishes that an upper bound exists, not its magnitude, and the proposal defers its measurement to the calibration study.
+Whether the illusion affects continuous, traceable lines to a degree that matters is open; the argument establishes that an upper bound exists, not its magnitude, and its measurement is left to the calibration study specified as future work.
 
 A third result governs the comparison with the hammock plot.
 Cleveland and McGill's ordering of elementary perceptual tasks ranks position along a common scale and length above area and above density-type judgments.
-A hammock plot encodes frequency as the width of a parallelogram, a length judgment; the proposed method encodes it as the density of observations within a band of fixed height, which becomes an area or texture judgment as the band saturates.
+A hammock plot encodes frequency as the width of a parallelogram, a length judgment; the proposed method encodes it as the height of a band, a length judgment as well, though on a scale that is set axis by axis and stops at a ceiling, and it states the exact count in a label.
 The two displays therefore do not encode density through channels of equal perceptual accuracy, and parity on density tasks is expected only within the regime in which observations in a band remain individually resolvable.
-This asymmetry is stated in the proposal as the caveat on hypothesis H1 and is the reason tie multiplicity is a manipulated factor in the deferred study rather than a nuisance variable.
+This asymmetry is the caveat on hypothesis H1 of the larger perceptual study and is the reason tie multiplicity is a manipulated factor in that study rather than a nuisance variable.
 
 ### color as a redundant, not load-bearing, channel {#sec-color}
 
 color is the channel most often used to carry observation identity through a tie, and it is the least robust.
 Small hue differences that separate adjacent lines for a trichromatic viewer may not survive the common forms of color vision deficiency, which together affect roughly 8% of men [@okabe2008].
-The Okabe–Ito qualitative palette and the perceptually uniform viridis family were designed so that adjacent categories remain separable under simulated dichromacy, and the proposal adopts them throughout.
+The Okabe–Ito qualitative palette and the perceptually uniform viridis family were designed so that adjacent categories remain separable under simulated dichromacy, and the dissertation adopts them throughout.
 The more fundamental consequence is a design constraint: identity must be carried by channels that are robust to color deficiency — position within the band, monotone ordering across axes, and enclosure by the tie-region cue — with color retained as a redundant encoding.
 
 ## Axis and Category Ordering {#sec-ordering}
@@ -377,7 +377,7 @@ Monotone rank-matching within a band is therefore an exact local optimum, and th
 Exact ordering has been pursued in a neighboring setting: Wallinger et al. [-@wallinger2025storysets] draw sets as curves through binned glyphs and give an exact algorithm for ordering the curves within the bins once the order of the glyphs is fixed; whether such an algorithm transfers to tie bands on metric axes is left to future work.
 Tie-breaking thus introduces a second source of crossings, distinct from axis order, and one that sorting removes completely at the band level.
 Recent work on categorical displays addresses the first two orderings and leaves this one alone: Rich, Oakes, and Pachter [-@rich2025alluvial] formalize the ordering of variables and strata in alluvial plots as an optimization problem and solve it heuristically, but each stratum moves as a block and the observations inside it are not reordered.
-The two mechanisms are complementary, and the proposal treats a favourable axis order as a precondition for effective tie-breaking rather than as something tie-breaking supplies.
+The two mechanisms are complementary, and the dissertation treats a favourable axis order as a precondition for effective tie-breaking rather than as something tie-breaking supplies.
 
 ## Computational Quality Metrics {#sec-metrics}
 
@@ -389,7 +389,7 @@ Johansson and Forsell [-@johansson2016] review the empirical evaluation of paral
 
 For the present work these suites are the basis of the computational evaluation in Chapter 4.
 Crossing count and crossing angle apply directly to an individual-line display.
-Ribbon overlap and ribbon width variance are defined for ribbon displays and have no direct analogue; the proposal substitutes line-overlap density and within-band crossing count.
+Ribbon overlap and ribbon width variance are defined for ribbon displays and have no direct analogue; the benchmarking substitutes line-overlap density and within-band crossing count.
 What neither suite provides, and what the evaluation adds, is a decomposition of total crossings into those present when tied observations are treated as coincident and those introduced by spreading, so that the cost of tie-breaking and the recovery achieved by sorting are measured separately.
 The metrics also make the comparison with hammock plots quantitative: Schonlau's observation about triangular regions (@sec-hammock) is a qualitative comparison of box shapes, and the adapted suite turns it into a layout-level comparison in which tie-breaking is a manipulable condition.
 
@@ -403,13 +403,13 @@ The earlier spread on parallel axes (@sec-earlier-spread) supplies placement inf
 The categorical machinery of `ggpcp` (@sec-ggpcp) supplies the spacing formula and the hierarchical sorting, but is defined for frequency-proportional allocations.
 The perceptual literature (@sec-bounds) bounds the admissible displacement from both sides without fixing it.
 
-The dissertation is organized around three research questions, stated as in the proposal.
+The dissertation is organized around three research questions.
 
 **RQ1 (representation).**
 Can tied observations on a numerical axis be spread so that, simultaneously, (a) the metric ordering and approximate spacing between distinct values are preserved, (b) the number of observations at each tied value remains recoverable, and (c) individual observations remain traceable across the plot?
 The structural halves of these claims — that metric spacing and inter-band gaps are preserved, that within-band crossings against the reference neighbor are zero, and that the geometry saturates predictably at high multiplicity — are verifiable computationally.
 Property (a) holds by construction (@prp-metric).
-Whether viewers can in fact trace observations through spread ties, and see the gaps the spread preserves, is tested in a viewer study; the comparison against hammock plots on frequency judgments is left for future work.
+Whether viewers can in fact trace observations through spread ties, and see the gaps the spread preserves, is the question the human-subjects study of Chapter 5 is built to answer; that study is set up in the dissertation and not run, and the comparison against hammock plots on frequency judgments is left for future work.
 
 **RQ2 (defaults).**
 What default value of the separation parameter $\sigma$, and what default visual-cue design, produce the best trade-off between the legibility of individual lines and the preservation of the gaps between adjacent values?
@@ -421,18 +421,20 @@ The composition of the cue is open as well: the box is the provisional default, 
 Does numerical tie-breaking improve the judgments viewers actually make on integer-heavy data, relative to what a user does with such an axis today, leaving the values exact or jittering them, and, at the boundary with the few-levels regime, relative to coercing the variable to a factor (@sec-regimes)?
 The answer is not expected to be uniform.
 Exact values give up tracing through a tie; jitter separates the lines but at random, with crossings inside the tie and no bound on the displacement; coercion gives up the metric scale in exchange for a length encoding of frequency.
-The method should therefore help on tracing, the task parallel coordinate plots are read for, and on reading counts through its label, and its fixed-height band should cost accuracy on frequency judgments only where coercion's box height is the alternative.
-The question is perceptual, and the dissertation answers it with viewers.
+The method should therefore help on tracing, the task parallel coordinate plots are read for, and on reading counts through its label, and its band, whose height stops at the resolution, should cost accuracy on frequency judgments only where coercion's box height is the alternative.
+The question is perceptual, and only viewers can answer it.
+The dissertation does not run that study, because institutional review could not be completed within its timeline; Chapter 5 sets it up, with its design, tasks, hypotheses, and test images, so that it can go to review and be run without redesign.
 The broader comparison against hammock plots and against GPCPs without tie-breaking, on synthetic data spanning the $(\sigma, \delta_j, k)$ grid, is left for future work.
 
-The corresponding contributions are: (1) the `tie_spread` algorithm: a resolution-anchored allocation for ties on numeric axes, the regime boundary that says where it applies and where the published categorical treatment does, and its formal unification with that treatment; (2) an implementation in `ggpcp`, `pcp_spread_ties()`, whose `tidyselect` `vars` argument applies spreading per axis while preserving exact positioning on others; (3) a visual-cue grammar, `geom_pcp_tieboxes()`, the numerical analogue of `geom_pcp_boxes()` and `geom_pcp_labels()`, in which the band marks the tie and a count label carries the frequency the band cannot; (4) a computational benchmarking framework that adapts the ParSetgnostics metrics of @dennig2021 to individual-line displays, verifies the within-band crossing guarantee, and quantifies the sensitivity of layout quality to $\sigma$, $\delta_j$, and tie multiplicity; and (5) a viewer study comparing `tie_spread` with exact values, jitter, and, at the regime boundary, factor coercion on real integer-heavy data, together with a fully specified design for the larger perceptual evaluation and $\sigma$ calibration as future work.
+The corresponding contributions are: (1) the `tie_spread` algorithm: a resolution-anchored allocation for ties on numeric axes, the regime boundary that says where it applies and where the published categorical treatment does, and its formal unification with that treatment; (2) an implementation in `ggpcp`, `pcp_spread_ties()`, whose `tidyselect` `vars` argument applies spreading per axis while preserving exact positioning on others; (3) a visual-cue grammar, `geom_pcp_tieboxes()`, the numerical analogue of `geom_pcp_boxes()` and `geom_pcp_labels()`, in which the band marks the tie and a count label carries the frequency the band cannot; (4) a computational benchmarking framework that adapts the ParSetgnostics metrics of @dennig2021 to individual-line displays, verifies the within-band crossing guarantee, and quantifies the sensitivity of layout quality to $\sigma$, $\delta_j$, and tie multiplicity; and (5) a human-subjects study that is set up and not run: the design, tasks, hypotheses, and test images for comparing `tie_spread` with exact values, jitter, and, at the regime boundary, factor coercion on real integer-heavy data, together with a specification of the larger perceptual evaluation and $\sigma$ calibration as future work.
 
 The scope of the evaluation follows from this review.
-The claims the method makes — constant band geometry, preserved gaps, zero within-band crossings against the reference neighbor, predictable saturation — are geometric claims, and the metrics of @sec-metrics can verify them without human subjects.
+The claims the method makes — a constant allocation, band heights ordered by count, preserved gaps, zero within-band crossings against the reference neighbor, predictable crowding — are geometric claims, and the metrics of @sec-metrics can verify them without human subjects.
 The claims the review cannot settle — whether a gap that exists on the page is seen, whether within-band displacement is read as artifact, and whether traceability holds for a serial task under tie-breaking — are perceptual.
-The dissertation tests the first of them directly in a deliberately narrow viewer study: one real integer-heavy dataset, the flea beetle measurements, with tracing and frequency-comparison tasks against exact values and jitter, and a boundary block against factor coercion that adds gap detection.
+The dissertation does not test them; in Chapter 5 it sets up the study that will, and keeps that study deliberately narrow: one real integer-heavy dataset, the flea beetle measurements, with tracing and frequency-comparison tasks against exact values and jitter, and a boundary block against factor coercion that adds gap detection.
+The study is not run within the dissertation, because institutional review could not be completed in time; what Chapter 5 delivers is the design, the protocol, and the test images.
 Two controls follow from the review: the aspect ratio is fixed across conditions (@sec-gestalt), and each jitter stimulus is drawn with its own recorded seed, since a jittered plot differs on every rendering (@sec-jitter).
-The proposal specifies the larger study against hammock plots, with four tasks (magnitude estimation, ordinal comparison, ratio judgment, and tracing) and a fifth, same-value judgment, that is specific to the cue; its hypotheses H1–H3 concern density and tracing, and H4 sets the box with its labels against the labels alone, predicting opposite directions on the same-value and ordinal-comparison tasks and no direction on tracing.
+Chapter 5 also specifies the larger study against hammock plots, with four tasks (magnitude estimation, ordinal comparison, ratio judgment, and tracing) and a fifth, same-value judgment, that is specific to the cue; its hypotheses H1–H3 concern density and tracing, and H4 sets the box with its labels against the labels alone, predicting opposite directions on the same-value and ordinal-comparison tasks and no direction on tracing.
 Together with the calibration of $\sigma$, this study is specified so that it can be pre-registered and run without redesign.
 
 ## Chapter Summary and Transition {#sec-summary}
@@ -446,6 +448,6 @@ From the perceptual literature: the separation parameter is bounded below by a j
 From the ordering literature: within-band ordering is an exact local optimum inside a greedy global heuristic, and axis order remains the analyst's responsibility.
 From the metrics literature: the evaluation can be computational, and the crossing decomposition is the measure the existing suites lack.
 
-Chapter 3 presents the `tie_spread` construction, its mathematical specification, and the visual-cue design (proposal Section 4).
-Chapter 4 reports the computational benchmarking and the viewer study (proposal Section 3.3).
-Chapter 5 discusses the results and specifies the larger perceptual study and the calibration of $\sigma$ left for future work (proposal Section 3.3.2).
+Chapter 3 presents the `tie_spread` construction, its mathematical specification, and the visual-cue design.
+Chapter 4 presents the implementation in `ggpcp`, applies it to real data, reports the computational benchmarking, and commits the extension to a submission to CRAN.
+Chapter 5 sets up the human-subjects study, with its design and test images, and specifies the larger perceptual study and the calibration of $\sigma$ left for future work.

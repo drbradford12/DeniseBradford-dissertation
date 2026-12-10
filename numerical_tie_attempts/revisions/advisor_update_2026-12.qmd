@@ -1,0 +1,542 @@
+---
+title: "Implementation Update: `pcp_spread_ties()`"
+subtitle: "Regenerated figures for the November 2026 dissertation draft"
+author: "Denise Bradford"
+date: today
+date-format: "MMMM D, YYYY"
+format:
+  pdf:
+    documentclass: article
+    papersize: letter
+    geometry: margin=1in
+    fontsize: 11pt
+    colorlinks: true
+    number-sections: false
+    toc: false
+    fig-width: 6.5  
+    fig-height: 3.5
+    fig-pos: "H"
+execute:
+  echo: false
+  message: false
+  warning: false
+knitr:
+  opts_chunk:
+    dpi: 96
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(ggpcp)
+library(ggplot2)
+library(dplyr)
+library(patchwork)
+
+# The same two files the vignette sources.
+source(here::here("numerical_tie_attempts/pcp_spread_ties.R"))
+has_ggforce <- requireNamespace("ggforce", quietly = TRUE)
+if (has_ggforce) {
+  source(here::here("numerical_tie_attempts/facet_zoom_side.R"))
+}
+has_ggally   <- requireNamespace("GGally", quietly = TRUE)
+has_penguins <- requireNamespace("palmerpenguins", quietly = TRUE)
+```
+
+## The short version
+
+The dissertation draft of November 2026 specifies two decisions in Chapter 3 that its code did not yet follow.
+The separation parameter lies strictly between 0 and 1, and tied observations are placed at one spacing per axis, so that a band grows with its count.
+The figures of Chapters 3 and 4 were drawn with the implementation of November 19, in which every band on an axis has the same height.
+The code now implements both decisions.
+This memo redraws figures of the draft with it, sets them beside the November 19 version, and lists what else has been built.
+
+## The draft's figures and the code now
+
+The room given to a tied value has not changed.
+Each tied value $v$ receives an allocation of height $S(v) = \delta_j$, the resolution of its axis, centered on the value.
+What has changed is how much of that room a band fills.
+
+The right-hand column is the construction of Chapter 3 (Steps 3 and 4, Equations 3.3 to 3.5).
+The guarantees of the code as built are those of Propositions 3.1 to 3.3: values keep their order and their distances, lines do not cross inside a band, and on one axis a taller band holds more observations.
+
+**The earlier construction is a setting of the new one.**
+`spacing = Inf` holds every band at its ceiling, which is the construction of November 19.
+The panels marked "November 19" below are drawn this way, with the current code and the same data.
+
+**The cost is the one Chapter 3 states.**
+The most crowded value sets the spacing for every tie on its axis.
+On petal width in `iris` the 29 flowers at 0.2 cm set it, and a pair of flowers is drawn 1/28 as tall as that band.
+Each axis has its own spacing, so the heights of bands on different axes are not comparable.
+
+**The build departs from the specification at two points.**
+Chapter 3 specifies a diagnostic for a `resolution` larger than the smallest gap. 
+The code instead rounds the values to the declared grid before ties are found, and names the rounded values in a message.
+The gap warning no longer tests the floor $(1 - \sigma)\,\delta_j$. 
+It tests the smallest gap the layout leaves between the bands of adjacent values, so on `iris` it fires on two of the four numeric axes and not on all of them.
+
+## The figures
+
+### `iris`: the rule in one window
+
+@fig-iris-rule is set on petal widths 1.0 to 1.5 cm, the window of Figures 3.3, 3.4 and 4.1 of the draft, where every value on the 0.1 cm grid is tied.
+Under the November 19 code the six boxes are equally tall, although they hold between 3 and 13 flowers.
+Under the code now the box of 1.3 cm, with 13 flowers, is six times as tall as the box of 1.1 cm, with three.
+The positions of the bands are the same in all three panels.
+The count labels of the middle panel sit where the lines leave the ties, so the right panel draws the same layout without them.
+
+```{r}
+#| label: iris-data
+#| include: false
+iris_pcp <- iris %>%
+  pcp_select(Sepal.Length:Species) %>%
+  pcp_scale() %>%
+  pcp_arrange("from-right")
+
+# The construction of November 19: every band at its ceiling.
+iris_then <- iris_pcp %>%
+  pcp_spread_ties("from-right", sigma = 0.9, spacing = Inf,
+                  min_gap = 0, min_spacing = 0)
+
+# The code now: one spacing for the axis (Chapter 3, Step 4).
+iris_now <- iris_pcp %>%
+  pcp_spread_ties("from-right", sigma = 0.9, min_gap = 0)
+
+then_boxes <- pcp_tie_boxes(iris_then, boxwidth = 0.3)
+now_boxes  <- pcp_tie_boxes(iris_now,  boxwidth = 0.3)
+
+in_window <- function(boxes) {
+  filter(boxes, pcp_x == "Petal.Width", level >= 1.0, level <= 1.5)
+}
+window <- range(in_window(then_boxes)$ymin, in_window(then_boxes)$ymax) +
+  c(-0.02, 0.02)
+```
+
+```{r}
+#| label: fig-iris-rule
+#| fig-height: 3.2
+#| fig-cap: "The iris data, petal widths 1.0 to 1.5 cm, on the three axes from petal length to species. Left: the construction of November 19, every band at its ceiling (spacing = Inf). Middle: the code now, one spacing for the axis, with a count label beside each box. Right: the same layout without labels. From bottom to top the six tied values on petal width are 1.0 to 1.5 cm, held by 7, 3, 5, 13, 8 and 12 flowers. The boxes are drawn darker than the default so that their heights can be compared."
+# One panel of the window, on the axes from petal length to species. Counts
+# only: a value label sits on its box and hides the smaller boxes.
+band_panel <- function(spread, boxes, title, counts = FALSE) {
+  p <- spread %>%
+    ggplot(aes_pcp()) +
+    geom_pcp_tieboxes(boxes, fill = "grey50") +   # darker than the default grey85
+    geom_pcp_axes() +
+    geom_pcp(aes(colour = Species), alpha = 0.6)
+  if (counts) {
+    p <- p + geom_pcp_tieboxes(in_window(boxes), box = FALSE, counts = TRUE)
+  }
+  p +
+    theme_pcp() +
+    theme(legend.position = "none",
+          plot.title = element_text(size = 9),
+          axis.text.x = element_text(angle = 30, hjust = 1),
+          plot.margin = margin(5.5, 5.5, 5.5, 22)) +
+    scale_x_discrete(breaks = c("Petal.Length", "Petal.Width", "Species")) +
+    coord_cartesian(ylim = window, xlim = c(2.6, 5.3)) +
+    labs(title = title)
+}
+
+band_panel(iris_then, then_boxes, "November 19 code") +
+  band_panel(iris_now, now_boxes, "Code now, with counts", counts = TRUE) +
+  band_panel(iris_now, now_boxes, "Code now, without labels")
+```
+
+### Changing the spacing
+
+The two constructions of @fig-iris-rule are the ends of one range.
+The `spacing` argument sets the spacing $d_j$ of the lines in a tie, and the ceiling caps the ties that do not fit:
+$$
+h(v) = \min\{(k - 1)\,d_j,\ \sigma S(v)\}.
+$$
+Each tie below the ceiling has its lines $d_j$ apart and a height that grows with its count.
+Each tie at the ceiling has the height $\sigma S(v)$ and its lines $\sigma S(v)/(k - 1)$ apart, closer than $d_j$.
+The spacing therefore differs from tie to tie, and is capped for the ties that are already crowded.
+
+A convenient way to state $d_j$ is the multiplicity $k^*$ that just fills the ceiling, $d_j = \sigma\delta_j/(k^* - 1)$.
+The default takes $k^*$ to be the largest multiplicity on the axis, so that no tie reaches the ceiling.
+`spacing = Inf` takes $k^* = 2$, so that every tie is at the ceiling.
+@fig-spacing shows the window of @fig-iris-rule at three values of $k^*$ on petal width.
+At $k^* = 8$ the ties of 7, 3 and 5 flowers keep heights in proportion to their counts, with their lines four times as far apart as under the default.
+The ties of 8, 13 and 12 flowers are equally tall, and only the count label tells them apart.
+
+`spacing` is one number for every axis, while $k^*$ depends on the resolution of an axis.
+A spacing chosen for $k^* = 8$ on petal width means a different $k^*$ on each of the other axes.
+An argument that takes $k^*$ itself, or a quantile of the multiplicities, would apply the same rule to every axis.
+It is not built.
+
+```{r}
+#| label: fig-spacing
+#| fig-height: 3.2
+#| fig-cap: "The window of Figure 1 at three spacings, set by the multiplicity k* that just fills the ceiling on petal width. Left: the default, k* = 29, the largest tie on the axis. Middle: k* = 8; the ties of 8, 13 and 12 flowers are at the ceiling and equally tall. Right: spacing = Inf, every tie at the ceiling."
+spread_at <- function(sp) {
+  pcp_spread_ties(iris_pcp, "from-right", sigma = 0.9, spacing = sp,
+                  min_gap = 0, min_spacing = 0)
+}
+delta_pw <- with(attr(iris_now, "pcp_axes"), delta[pcp_x == "Petal.Width"])
+iris_k8  <- spread_at(0.9 * delta_pw / (8 - 1))
+
+band_panel(iris_now, now_boxes, "Default: k* = 29") +
+  band_panel(iris_k8, pcp_tie_boxes(iris_k8, boxwidth = 0.3), "k* = 8") +
+  band_panel(iris_then, then_boxes, "spacing = Inf: k* = 2")
+```
+
+{{< pagebreak >}}
+
+### Flea beetles: two regimes in one plot
+
+@fig-flea redraws Figure 4.5 of the draft.
+`aede2` is a factor, and the other five measurements stay numeric.
+The difference shows most on `head`, which takes 13 values, so one step is a visible share of the axis.
+The other four numeric axes take 33 to 46 values, and their bands are thin in both panels.
+
+```{r}
+#| label: fig-flea
+#| eval: !expr has_ggally
+#| fig-height: 6.6
+#| fig-cap: "The flea beetle data, with aede2 as a factor and the other five measurements numeric. Top: the construction of November 19 (spacing = Inf). Bottom: the code now. Values shared by four or more beetles are boxed and carry a count label; value labels are left off and the boxes are drawn darker than the default, so that their heights can be compared."
+data(flea, package = "GGally")
+
+flea_scaled <- flea %>%
+  mutate(aede2 = factor(aede2)) %>%    # few levels: break its ties as a factor
+  pcp_select(species, 2:7, species) %>%
+  pcp_scale()
+
+flea_then <- flea_scaled %>%
+  pcp_arrange_unified("from-right", spacing = Inf, min_gap = 0, min_spacing = 0)
+flea_now <- flea_scaled %>%
+  pcp_arrange_unified("from-right", min_gap = 0)
+
+flea_panel <- function(d, title) {
+  b <- pcp_tie_boxes(d, boxwidth = 0.15, min_n = 4)
+  d %>%
+    ggplot(aes_pcp()) +
+    geom_pcp_tieboxes(b, fill = "grey50") +   # darker than the default, as in Figure 1
+    geom_pcp_axes() +
+    geom_pcp(aes(colour = species), alpha = 0.7) +
+    geom_pcp_tieboxes(b, box = FALSE, counts = TRUE) +   # counts only, as in Figure 1
+    geom_pcp_boxes(boxwidth = 0.15) +
+    geom_pcp_labels() +
+    theme_pcp() +
+    theme(legend.position = "none",
+          plot.title = element_text(size = 10)) +
+    labs(title = title)
+}
+
+flea_panel(flea_then, "November 19 code: every band at its ceiling") /
+  flea_panel(flea_now, "Code now: one spacing for the axis")
+```
+
+{{< pagebreak >}}
+
+### Penguins: where the method ends
+
+The draft draws 42 birds (Figures 4.2 and 4.3) and refers to the vignette for the full data.
+@fig-penguins is that full-data plot, 333 complete cases, drawn with the code now.
+Body mass is recorded in steps of 25 g over a range of 3600 g, and the 12 birds at 3800 g set its spacing, 0.00057 of the axis.
+That is below `min_spacing`, and the other three measurements are in the same regime.
+The November 19 code named single bands in its warning.
+Under a common spacing a whole axis reaches this regime at once, as Section 3.8 anticipates, and the count label carries the information.
+
+```{r}
+#| label: fig-penguins
+#| eval: !expr has_penguins
+#| fig-height: 5
+#| fig-cap: "Penguins: factor and numeric ties treated in one call. Boxes are shown for bands of at least eight birds, and value and count labels for bands of at least twelve. The absence of a box here does not show the absence of a tie."
+data(penguins, package = "palmerpenguins")
+
+peng_ties <- penguins %>%
+  na.omit() %>%
+  pcp_select(bill_length_mm:body_mass_g, island, species) %>%
+  pcp_scale() %>%
+  pcp_arrange_unified("from-right", sigma = 0.9)
+
+peng_boxes <- pcp_tie_boxes(peng_ties, boxwidth = 0.15, min_n = 8)
+
+peng_ties %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_tieboxes(peng_boxes) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = species), alpha = 0.5) +
+  geom_pcp_tieboxes(filter(peng_boxes, n >= 12), box = FALSE, labels = TRUE) +
+  geom_pcp_boxes() +
+  geom_pcp_labels() +
+  scale_colour_manual(values = c("#E69F00", "#CC79A7", "#009E73")) +
+  theme_pcp() +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1),
+        plot.margin = margin(5.5, 5.5, 5.5, 30))
+```
+
+{{< pagebreak >}}
+
+### The resolution override: body mass at 50 g
+
+`resolution` declares the grid of an axis in the units of the data, and the values are rounded to it before ties are found.
+Body mass is recorded on a 25 g grid: every one of the 333 birds is a multiple of 25 g, and 287 are multiples of 50 g.
+`resolution = c(body_mass_g = 50)` therefore moves 46 birds, 25 of them up and 21 down. 
+R rounds a value halfway between two grid points to the even one.
+@tbl-mass compares the two grids.
+
+| | 25 g, as recorded | Rounded to 50 g |
+|:------------------------------|------------:|------------:|
+| Distinct values | 93 | 65 |
+| Untied birds | 23 | 6 |
+| Median multiplicity | 4 | 5 |
+| Largest multiplicity, $k_{\max}$ | 12 | 17 |
+| Skewness of the multiplicities | 1.03 | 1.25 |
+| Resolution $\delta_j$ | 0.0069 | 0.0139 |
+| Common spacing $d_j$ | 0.00057 | 0.00078 |
+| Smallest gap between bands | 0.0030 | 0.0061 |
+
+: Body mass on the recorded grid and rounded to 50 g. Spacing and gap are fractions of the axis. {#tbl-mass tbl-colwidths="[50,25,25]"}
+
+The frequency distribution does not become less skewed.
+Merging pairs of neighboring values makes the largest tie grow faster than the typical one: 3800 g and its neighbors combine into a tie of 17 birds.
+The allocation of each value doubles, however, and the band grows with it.
+The common spacing rises by a factor of 1.4, and the smallest gap between bands doubles, to above the default `min_gap` of 0.005.
+At the size of @fig-penguins the lines of a tie are still less than a pixel apart, so the spacing warning still fires on body mass.
+@fig-mass shows the two grids between 3600 g and 3900 g.
+
+```{r}
+#| label: fig-mass
+#| eval: !expr has_penguins
+#| fig-height: 2.9
+#| fig-cap: "Body mass between 3600 g and 3900 g, on the recorded 25 g grid (left) and rounded to 50 g (right), on the axes from flipper length to island. On the 50 g grid there are half as many bands, each with twice the allocation."
+peng_scaled <- penguins %>%
+  na.omit() %>%
+  pcp_select(bill_length_mm:body_mass_g, island, species) %>%
+  pcp_scale()
+peng_25 <- pcp_arrange_unified(peng_scaled, "from-right",
+                               min_gap = 0, min_spacing = 0)
+peng_50 <- pcp_arrange_unified(peng_scaled, "from-right",
+                               min_gap = 0, min_spacing = 0,
+                               resolution = c(body_mass_g = 50))
+
+to_axis <- function(g) (g - 2700) / 3600          # body mass spans 2700 to 6300 g
+mass_panel <- function(d, title) {
+  ggplot(d, aes_pcp()) +
+    geom_pcp_tieboxes(pcp_tie_boxes(d, boxwidth = 0.3), fill = "grey50") +
+    geom_pcp_axes() +
+    geom_pcp(aes(colour = species), alpha = 0.5) +
+    scale_colour_manual(values = c("#E69F00", "#CC79A7", "#009E73")) +
+    scale_x_discrete(breaks = c("flipper_length_mm", "body_mass_g", "island"),
+                     labels = c("flipper length", "body mass", "island")) +
+    scale_y_continuous(breaks = to_axis(seq(3600, 3900, 50)),
+                       labels = seq(3600, 3900, 50)) +
+    coord_cartesian(ylim = to_axis(c(3600, 3900)) + c(-0.006, 0.006),
+                    xlim = c(2.6, 5.4)) +
+    theme_pcp() +
+    theme(legend.position = "none", plot.title = element_text(size = 9),
+          axis.text.y = element_text(size = 7),
+          axis.text.x = element_text(angle = 30, hjust = 1)) +
+    labs(title = title, y = "body mass (g)")
+}
+
+mass_panel(peng_25, "Recorded grid, 25 g") +
+  mass_panel(peng_50, "Rounded to 50 g")
+```
+
+{{< pagebreak >}}
+
+### Two options beyond Chapter 3
+
+Neither option is in the specification, and neither is on in a plain call.
+
+**Pushed bands.**
+`spacing` sets the common spacing directly, and `pcp_px()` states it in pixels for a figure of a given height.
+At one pixel per observation a large tie needs more than its allocation.
+`crowding = "push"` lets the band keep its height and moves the values above it.
+In `iris`, 18 of the 97 bands are pushed, by 16 pixels at most.
+A pushed band is not on its value, so of Proposition 3.1 only the order of the values is left, and the value label names the value (@fig-push).
+
+@fig-push also carries a prototype of a cue for the shift, drawn in this memo and not by the package.
+A tick marks the true value of a pushed band, and an arrow runs from the band's own place to where it is drawn.
+It shows what the value labels alone do not: the box of 0.3 cm is drawn where 0.4 cm belongs.
+
+```{r}
+#| label: fig-push
+#| eval: !expr has_ggforce
+#| fig-height: 4
+#| fig-cap: "Pushed bands at one pixel per observation, petal widths 0.1 to 0.4 cm. The box of 0.2 cm holds 29 flowers and is taller than one step of the grid; the boxes of 0.2, 0.3 and 0.4 cm are no longer on their values. The ticks and arrows are a prototype drawn in this memo: a tick marks the true value of a pushed band, and an arrow runs to where the band is drawn."
+px <- pcp_px(1, height = 4, dpi = 96)
+
+pushed <- iris_pcp %>%
+  pcp_spread_ties("from-right", spacing = px, crowding = "push",
+                  min_gap = 0, min_spacing = 0)
+
+push_boxes <- pcp_tie_boxes(pushed, boxwidth = 0.2)
+low_boxes  <- filter(push_boxes, pcp_x == "Petal.Width", level <= 0.4)
+low_window <- range(low_boxes$ymin, low_boxes$ymax) + c(-0.01, 0.01)
+
+# Prototype of a cue for the shift, from columns the boxes already carry:
+# `value` is the true value on the axis, and `band_shift` is how far the band
+# is drawn from its own place. Successive arrows are staggered.
+moved <- low_boxes %>%
+  filter(pushed) %>%
+  mutate(mid   = (ymin + ymax) / 2,
+         home  = mid - band_shift,
+         x_cue = xmin - 0.08 - 0.07 * ((row_number() - 1) %% 2))
+
+pushed %>%
+  ggplot(aes_pcp()) +
+  geom_pcp_tieboxes(push_boxes) +
+  geom_pcp_axes() +
+  geom_pcp(aes(colour = Species), alpha = 0.6) +
+  geom_pcp_tieboxes(low_boxes, box = FALSE, labels = TRUE) +
+  # the cue: a tick at the true value, and an arrow to where the band is drawn
+  geom_segment(data = moved, inherit.aes = FALSE,
+               aes(x = x_cue - 0.03, xend = xmin, y = value, yend = value),
+               colour = "black", linewidth = 0.5) +
+  geom_segment(data = moved, inherit.aes = FALSE,
+               aes(x = x_cue, xend = x_cue, y = home, yend = mid),
+               colour = "black", linewidth = 0.4,
+               arrow = arrow(length = unit(0.045, "in"), type = "closed")) +
+  theme_pcp() +
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 30, hjust = 1),
+        plot.margin = margin(5.5, 5.5, 5.5, 35)) +
+  facet_zoom_side(ylim = low_window, zoom.size = 1.5)
+```
+
+{{< pagebreak >}}
+
+**Marked boxes.**
+A band whose lines are closer than `min_spacing` is flagged `congested`.
+The warning tells the analyst.
+`mark_congested = TRUE` tells the reader: the box is drawn darker, with an outline, and with its count beside it (@fig-marked).
+
+Two conditions meet in @fig-marked.
+A band is *congested* when its lines are too close to tell apart.
+An axis is *full* when its pushed bands are stacked from end to end, so that position on it shows the order of the values and no longer the values themselves.
+Three of the four measurement axes here are both.
+The mark is drawn band by band, and its count labels are drawn here in front of the lines.
+
+The right panel of @fig-marked is a prototype of a mark for a full axis, drawn in this memo and not by the package.
+The bands of a full axis share one framed strip, with thin dividers at the band boundaries, and the axis is named as full.
+Both panels show the four measurement axes, with the count labels thinned to a few on each axis so that the marks can be seen.
+
+```{r}
+#| label: fig-marked
+#| eval: !expr has_penguins
+#| fig-height: 3
+#| fig-cap: "The four measurement axes of the penguins in a figure 3 inches tall, pushed at a spacing of one pixel. Left: the mark as built, a dark outlined box behind the lines on every band whose lines are less than a pixel apart. Right: a prototype, one framed strip for each full axis. Count labels are in front of the lines and thinned; n is the number of birds in a band."
+px3 <- pcp_px(1, height = 3, dpi = 96)
+
+peng_small <- penguins %>%
+  na.omit() %>%
+  pcp_select(bill_length_mm:body_mass_g, island, species) %>%
+  pcp_scale() %>%
+  pcp_arrange_unified("from-right", spacing = px3, crowding = "push",
+                      min_gap = 0, min_spacing = px3)
+
+small_boxes <- pcp_tie_boxes(peng_small, boxwidth = 0.15)
+
+# Under crowding = "push" every band of a full axis is flagged `capped`, so a
+# full axis can be read from the boxes. (The function computes `full` for each
+# axis and does not export it.)
+full_axes <- small_boxes %>%
+  group_by(pcp_x, axis_index) %>%
+  summarise(full = all(capped), ymin = min(ymin), ymax = max(ymax),
+            .groups = "drop") %>%
+  filter(full)
+on_full <- small_boxes$pcp_x %in% full_axes$pcp_x
+
+short <- c(bill_length_mm = "bill\nlength", bill_depth_mm = "bill\ndepth",
+           flipper_length_mm = "flipper\nlength", body_mass_g = "body\nmass")
+name_axis <- function(mark_full) {
+  function(x) {
+    lab <- ifelse(x %in% names(short), short[x], x)
+    if (mark_full) {
+      lab <- ifelse(x %in% full_axes$pcp_x, paste0(lab, "\n(full)"), lab)
+    }
+    unname(lab)
+  }
+}
+
+# One panel: `behind` is drawn before the lines and `front` after them. The
+# marked counts go in front in a call of their own; geom_pcp_tieboxes() forces
+# a marked count only when `box` or `counts` is TRUE, and count_min_n = Inf
+# leaves the choice of labels to the thinning. count_sep = 0.2 keeps a few
+# labels on each axis; about 0.05 is one label height in a figure this tall.
+marked_panel <- function(behind, front, title, mark_full = FALSE) {
+  ggplot(peng_small, aes_pcp()) +
+    behind +
+    geom_pcp_axes() +
+    geom_pcp(aes(colour = species), alpha = 0.5) +
+    front +
+    geom_pcp_tieboxes(small_boxes, box = FALSE, counts = TRUE,
+                      count_min_n = Inf, mark_congested = TRUE,
+                      count_sep = 0.2) +
+    scale_colour_manual(values = c("#E69F00", "#CC79A7", "#009E73")) +
+    scale_x_discrete(labels = name_axis(mark_full)) +
+    coord_cartesian(xlim = c(0.7, 4.75)) +      # the four measurement axes
+    theme_pcp() +
+    theme(legend.position = "none", plot.title = element_text(size = 10)) +
+    labs(title = title)
+}
+
+# As built: a marked box on every congested band. count_sep = Inf thins the
+# counts this call forces to one on each axis; the front layer draws over it.
+as_built <- geom_pcp_tieboxes(small_boxes, mark_congested = TRUE,
+                              count_sep = Inf)
+
+# Prototype: one strip for a full axis, with a divider at the top of each
+# band, and its frame in front of the lines.
+strip <- function(fill, colour) {
+  geom_rect(data = full_axes, inherit.aes = FALSE,
+            aes(xmin = axis_index - 0.11, xmax = axis_index + 0.11,
+                ymin = ymin, ymax = ymax),
+            fill = fill, colour = colour, linewidth = 0.6)
+}
+one_mark <- list(
+  geom_pcp_tieboxes(small_boxes[!on_full, ]),
+  strip("grey55", NA),
+  geom_segment(data = small_boxes[on_full, ], inherit.aes = FALSE,
+               aes(x = xmin, xend = xmax, y = ymax, yend = ymax),
+               colour = "grey92", linewidth = 0.2)
+)
+
+marked_panel(as_built, NULL, "As built: a mark on every congested band") +
+  marked_panel(one_mark, strip(NA, "grey10"),
+               "Prototype: one mark for a full axis", mark_full = TRUE)
+```
+
+{{< pagebreak >}}
+
+## Built since November 19
+
+- **The common spacing and the open interval for `sigma`.** Steps 3 and 4 of Chapter 3, which the draft lists first in the second phase.
+- **`spacing` and `pcp_px()`.** The common spacing can be set directly, as a fraction of the axis or in pixels. The draft lists `spacing` as specified and not yet built.
+- **`resolution`.** Declares the grid of an axis in the units of the data. Values are rounded to it before ties are found, and a message names the values that were rounded.
+- **A third diagnostic.** A warning when the smallest step on an axis is far below the typical step, naming the pair of values responsible.
+- **`crowding = "push"` and `mark_congested`.** The two options of @fig-push and @fig-marked.
+- **`facet_zoom_side()`.** A zoom with the full plot on the left. It is kept in a file of its own, because it needs `ggforce`.
+- **The `"pcp_axes"` attribute.** One row for each spread axis: resolution, largest multiplicity, common spacing, and smallest gap between bands.
+
+The package vignette, *Breaking ties on numeric axes*, exercises all of these and is attached.
+
+## Where the draft no longer matches the code
+
+| Where | What the draft says | What the code does |
+|:--------------------|:---------------------------|:---------------------------|
+| About This Draft; the opening notes of Chapters 3 and 4 | The specification is ahead of the code, and the vignette shows the November 19 implementation. | The code follows Steps 3 and 4, and the vignette is redrawn with it. |
+| §3.3 (Step 1), §4.1, §4.6 | The `resolution` argument and its diagnostic belong to the second phase. | Both are built. A declared grid rounds the values to it. |
+| §3.3 (Step 4), §3.8 | The `spacing` argument is specified and not yet built. | It is built, and `pcp_px()` states it in pixels. |
+| §4.1 | There are two diagnostics. The gap warning tests $(1 - \sigma)\,\delta_j$ and fires on every numeric axis of `iris`. | There are three. The gap warning tests the smallest gap the layout leaves, and fires on two of the four. |
+| Appendix B | The source of November 19. | Superseded. |
+| Figure 3.2 | The schematic shows three bands of equal height and the band-by-band formula; its caption describes the common spacing. | To be redrawn. |
+| Figures 3.1, 3.3 to 3.5, 4.1 to 4.5 | Drawn with the November 19 code: every band on an axis has the same height. | To be regenerated. @fig-iris-rule and @fig-flea show the new boxes. |
+
+: Sections and figures of the dissertation draft that the code has overtaken {tbl-colwidths="[26,37,37]"}
+
+{{< pagebreak >}}
+
+## For discussion
+
+1. **The default spacing.** Chapter 3 calls the default of Equation 3.3 provisional. `spacing` already ranges from it to `spacing = Inf`, capping the crowded ties in between (@fig-spacing). Should a plain call fill the ceiling at the largest tie, at a quantile of the multiplicities, or at a stated $k^*$, and should that rule be set per axis?
+2. **Pushed bands.** `crowding = "push"` keeps a band as tall as its count and gives up its position. Should Chapter 3 state it as an option with its own, weaker guarantee, or should it stay in the vignette?
+3. **The resolution override.** Rounding to a declared grid changes which observations are tied. On body mass a coarser grid widens the bands and the gaps, and makes the multiplicities more skewed, not less (@tbl-mass). Is rounding the behavior Chapter 3 should specify, in place of the diagnostic it describes now, and should coarsening be recommended?
+4. **Count labels in front or behind.** The vignette draws the count labels of marked boxes behind the lines (its Figure 13), where most cannot be read. @fig-marked draws them in front, where they cover the first stretch of the lines that leave the axis; `count_sep` sets how many are drawn. On a congested axis the count label is the primary reading, which argues for the front. `geom_pcp_tieboxes()` draws a marked count with its box, so the front takes a second call that asks for the counts alone. Should the front be the convention, and should the function offer it directly?
+5. **A mark for a full axis.** Fullness is a condition of the axis, and @fig-marked states it band by band, with some fifty to seventy outlined boxes on each full axis. One mark would state it once, and the right panel of @fig-marked is a prototype. A plain gray box already means one value spread for legibility, so the prototype uses a frame of its own and keeps the band boundaries inside it. The function would need to export which axes are full. Is the mark worth adding, and is this the look?
+6. **A more fluid push.** Today the shift runs upward from the crowded value, and only the value label says that a box has moved (@fig-push). Two changes are possible. The shift could be shared between both sides where there is room, so that a large band stays nearer its value. Or the shift could be drawn, as the ticks and arrows of @fig-push do. Does either serve the cue?

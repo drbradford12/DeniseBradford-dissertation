@@ -33,7 +33,7 @@ This is the gap this dissertation addresses.
 The obvious remedy, and the one `ggpcp` already offers, is to coerce the numeric variable to a factor and let the categorical machinery spread it.
 That remedy turns out to be the right one only for variables with a handful of levels.
 For a measurement with dozens of distinct values it discards the thing a numeric axis exists to show, the distances between values, and replaces the axis with a ladder of equally spaced slivers.
-The real difficulty is not that ties exist but that on a numeric axis the vertical space is already spoken for, so the categorical device of growing a box to fit its frequency cannot be borrowed.
+The real difficulty is not that ties exist but that on a numeric axis the vertical space is already spoken for, so the categorical device of growing a box to fit its frequency can be borrowed only as far as the smallest gap allows.
 That is the problem this dissertation takes up.
 
 The dissertation extends the treatment of categorical variables in generalized PCPs by implementing a solution to tie-breaking in continuous variables.
@@ -47,11 +47,22 @@ An immediate consequence of the second objective is that the viewer will be able
 We extend the method used in `ggpcp` to represent categorical data to continuous variables, modifying it to maintain the approximate scaling of the continuous variable, with slight local distortions when tied values occur.
 In addition, we develop a consistent visual representation to provide visual cues which indicate the presence of a local distortion due to tied values, while preserving the visual representation of singular values on the parallel axis.
 
-Combining the frequency information that Hammock plots provide with the individual-observation traceability of generalized PCPs yields a display that reports the frequency of each tied value on a numerical axis, through a count label rather than through height, while retaining the full joint distribution and per-observation tracing that motivate GPCPs.
+Combining the frequency information that Hammock plots provide with the individual-observation traceability of generalized PCPs yields a display that reports the frequency of each tied value on a numerical axis, through the height of its band, up to a ceiling, and through a count label, while retaining the full joint distribution and per-observation tracing that motivate GPCPs.
 Real-world data sets frequently have both categorical and numerical data, and duplicated values in either type of variable.
 Our extension of GPCPs extends the ability to visually represent, examine, and assess these data sets.
 
-The remainder of the dissertation is organized as follows.
+The remainder of the dissertation is organized as follows, and @tbl-plan gives the plan at a glance.
 Chapter 2 reviews the literature that constrains a method for spreading ties on numerical axes and states the research questions and contributions.
-Chapter 3 specifies the resolution-anchored algorithm, its implementation as an additional step in the `ggpcp` pipeline, and the visual cue that marks its result.
-Chapter 4 will report the evaluation, a computational benchmarking of the layout and a viewer study against the treatments a user has today, and Chapter 5 will discuss the results together with the larger perceptual study left for future work.
+Chapter 3 specifies the resolution-anchored algorithm, the guarantees it carries, and the visual cue that marks its result.
+Chapter 4 presents the implementation as an additional step in the `ggpcp` pipeline, applies it to real data, benchmarks the layout computationally, and commits the extension to a submission to CRAN.
+Chapter 5 sets up the human-subjects study that compares the method with the treatments a user has today: its design, tasks, and test images are built, and the study itself, which requires institutional review, is left to be run after the dissertation.
+
+| Chapter | The question it answers | What it contains |
+|:------------------|:------------------------|:--------------------------------------|
+| 1. Introduction | What fails in a parallel coordinate plot when observations tie, and what is proposed? | The problem, the repair in one sentence, and the organization of the dissertation. |
+| 2. Literature Review | What has been done about coincident observations, and what is missing? | Five bodies of prior work, the research gap, the research questions, and the contributions. |
+| 3. Resolution-Anchored Tie-Breaking | How are ties spread on a numeric axis, and what does the method guarantee? | Where the method applies, the algorithm, three properties with proofs, the framework shared with categorical ties, and the visual cue. |
+| 4. Implementation and Applications | Does the method work as software and on data? | `pcp_spread_ties()` as a step in the `ggpcp` pipeline, applications to the Palmer penguins, the flea beetles, and further data sets, computational benchmarking, and the submission to CRAN. |
+| 5. Human-Subjects Study: Design and Test Images | How will the method's value to viewers be tested? | The design, tasks, hypotheses, and test images of the study, and the larger perceptual study left for future work. |
+
+: Plan of the dissertation {#tbl-plan tbl-colwidths="[24,32,44]"}

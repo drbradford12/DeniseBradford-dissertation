@@ -10,17 +10,19 @@ book:
     - 01-introduction.qmd
     - 02-literature-review.qmd
     - 03-method.qmd
+    - 04-implementation.qmd   # new
     - references.qmd
   appendices:
     - A-repository-guide.qmd
     - B-source-code.qmd
+  output-file: "Bradford-dissertation"
 
 # UNL title-page fields (consumed by partials/title.tex)
 unl:
   adviser: "Professors Susan VanderPlas and Heike Hofmann"
   adviser-abstract: "Susan VanderPlas and Heike Hofmann"
   major: "Statistics"
-  month: "December"
+  month: "August"
   year: "2027"
 
 abstract: |

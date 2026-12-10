@@ -1,0 +1,160 @@
+---
+title: "Summary of Work: What Changed, and Why"
+subtitle: "*A Grammar of Graphics Approach to Managing Numerical Ties in Parallel Coordinate Plots*"
+author: "Denise Bradford"
+date: today
+date-format: "MMMM YYYY"
+format:
+  pdf:
+    documentclass: article
+    papersize: letter
+    geometry: margin=1in
+    fontsize: 11pt
+    colorlinks: true
+    number-sections: false
+    toc: false
+---
+
+## The short version
+
+A parallel coordinate plot draws each case in a data set as a line across a row of vertical axes, one axis for each variable, so that a reader can follow a single case from one variable to the next.
+But when several cases share a value, their lines meet at one point, and the reader can no longer tell which line is which.
+So my dissertation gives each shared value a small box, spreads the lines inside it in a sensible order, and labels it, and the lines can be followed again without any value leaving its place.
+
+This summary of work explains what has changed since March, what the dissertation now contains, and what I am asking of the committee.
+The full dissertation is attached.
+The summary is meant to be enough on its own.
+
+## The problem, in one example
+
+One hundred fifty iris flowers were measured on the width of a petal, to the nearest tenth of a centimeter.
+All but two of them share that measurement with at least one other flower.
+Draw the flowers as a parallel coordinate plot, and on that axis those one hundred forty-eight lines pass through just twenty points.
+Twenty-nine of them pass through a single point.
+
+Follow one flower into one of those points.
+Several lines go in, and several come out.
+Which one is yours?
+The plot does not say.
+It is a fork in the road with no signpost.
+
+The plot exists so that a reader can follow one case across many variables, and a tie is exactly where it fails.
+Ties are not rare.
+Any variable that is counted, rounded, or read from a coarse instrument has them.
+
+## What had been tried
+
+**For categories, the problem is solved.**
+The R package `ggpcp` (VanderPlas, Ge, Unwin, and Hofmann, 2023) gives each category a box, makes the box as tall as the category is common, and spreads the lines inside it.
+This works because a category has no position to protect.
+Its axis has room to spare.
+
+**For numbers, it is not.**
+On a numeric axis, the height of a point is the value.
+A box cannot simply grow to fit its lines, because it would push into the values above and below it.
+One can treat the numbers as categories and get the boxes back, but that throws away the distances between the values.
+For a measurement with dozens of distinct values, that price is too high.
+
+**In March, my method gave two answers at once.**
+In one section the box grew with the number of lines in it.
+In another its height was fixed by the spacing of the values.
+A method cannot do both, and the document did not choose.
+
+**And the idea of spreading is older than I had said.**
+Graham and Kennedy (2003) spread tied points into a short line inside a box.
+Their method was built for axes with a few values and empty space between them.
+The dissertation now credits that work, and says what is still missing when an axis is crowded with values and has no empty space to borrow.
+
+## What the method does now
+
+The two answers from March turned out to be two halves of one answer.
+The spacing of the values decides how much room a tie may take.
+The number of lines decides how much of that room it fills.
+Five rules follow.
+
+1. **Every shared value gets the same room.**
+The room is the smallest step between two values on that axis.
+For each variable this is found automatically: it is the smallest gap between two different values that appear in the data.
+Because no box is given more than that step, no box can reach a neighboring value, and every value stays where it belongs.
+
+2. **A box grows with the number of lines in it.**
+Lines are spaced the same along a whole axis.
+A value shared by eight cases therefore gets a taller box than a value shared by four.
+The box stops growing when it has used its share of the room.
+
+3. **There is always space between boxes.**
+One setting, called sigma, caps the share of its room that a box may fill.
+The cap is always less than the whole.
+Two neighboring boxes can therefore never touch.
+
+4. **The lines in a box respect the neighboring axes.**
+Lines are ordered by where they sit on the axis beside the box, so that on their way in from that axis no two of them cross.
+This is the same sorting `ggpcp` already uses for categories.
+I add no new rule.
+
+5. **The box is labeled.**
+A label gives the value, and another gives the number of cases that share it.
+No one should mistake the spread inside a box for a difference in the data.
+
+Three results are proved and not only illustrated (Section 3.4).
+Values keep their order and their distances.
+Lines do not cross inside a box.
+And on any one axis, a taller box holds more cases.
+
+The method has a cost, and the dissertation states it.
+Because lines are spaced the same along an axis, the most crowded value sets the spacing for all the others.
+On an axis with one very large tie, the small ties are drawn close together.
+A further setting, specified and not yet built, lets the user trade this the other way.
+
+## What the document is now
+
+The attached document is the full dissertation.
+It is not a revision of the comprehensive examination document.
+The proposal revision I prepared earlier in November is superseded, and what it contained is carried into Chapters 1 to 3.
+
+## The chapters
+
+| Chapter | What it does | Where it stands |
+|:-----------------|:--------------------------------------------|:-----------|
+| 1. Introduction | States the problem and the repair. | Drafted |
+| 2. Literature Review | Says who has worked on this, and what is still missing. | Drafted |
+| 3. The Method | Gives the five rules above, with the three proofs. | Drafted |
+| 4. Implementation and Applications | Shows the method as code, on real data. | Partly drafted |
+| 5. Human-Subjects Study: Design and Test Images | Designs the study and builds its images. | To be written |
+
+: Chapter plan {tbl-colwidths="[30,48,22]"}
+
+**Chapter 3 remains the same in scope.**
+It specifies the method, proves what it guarantees, and explains the labels.
+
+**Chapter 4 is the implementation of the algorithm, with applications.**
+The implementation was Section 3.12 and now has a chapter of its own.
+The method is one function, `pcp_spread_ties()`, added to `ggpcp` as a fourth step in the way that package builds a plot.
+The chapter applies it to the Palmer penguins, to the flea beetles, and to further data sets, and checks by computation that the layout behaves as the proofs say.
+It also makes a commitment: the extension will be submitted to CRAN, the public archive of R packages, as part of `ggpcp`.
+
+**Chapter 5 sets up the human-subjects study, with test images.**
+I had planned to run a study with viewers inside the dissertation.
+The IRB process would take too long.
+So Chapter 5 does everything that can be done without participants.
+It sets out the design, the tasks, and the hypotheses, and it builds the test images that participants would see.
+The study can then go to review and be run without being redesigned.
+
+**What that leaves open.**
+Whether readers follow lines better with the boxes than without them is a question only readers can answer.
+The dissertation builds the study and does not run it.
+I would rather say that plainly than imply an answer I do not have.
+
+## Where things stand
+
+The code exists and is run on three data sets.
+It implements the version of the method in which every box on an axis has the same height.
+Rules 2 and 3 above, boxes that grow with their count and a separation that is always less than the whole, are written into Chapter 3 and not yet into the code.
+The figures in the draft were drawn with the earlier version, and the draft says where they are to be redrawn.
+
+## What I am asking
+
+Three things.
+That this document be read as the dissertation, and not as the comprehensive examination.
+That the chapter plan stand: Chapter 3 in its present scope, Chapter 4 as implementation and applications with a commitment to CRAN, and Chapter 5 as the setup of the human-subjects study.
+And that a study which is fully designed and supplied with its test images, but not run, be accepted as a contribution, given the time that institutional review requires.
